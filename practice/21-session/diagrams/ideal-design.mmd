@@ -1,0 +1,48 @@
+flowchart LR
+    CA["Client A"]
+    CB["Client B"]
+
+    subgraph EDGE["Edge"]
+        API["API Gateway<br/>auth, rate limit"]
+        WG["WebSocket Gateways<br/>about 12 at peak<br/>opened at lobby entry"]
+    end
+
+    subgraph SVC["Services"]
+        MM["Matchmaking Service"]
+        GS["Game Service<br/>owner = hash of game_id<br/>validates moves, runs clocks"]
+        LBS["Leaderboard Service"]
+        US["User Service"]
+    end
+
+    subgraph HOT["In-memory stores - Redis"]
+        PR[("Presence registry<br/>user to gateway, TTL")]
+        MQ[("Match queue<br/>ZSET by rating, per region")]
+        GR[("Game state<br/>Redis Cluster<br/>shard by game_id")]
+        LR[("Leaderboard<br/>ZSET lb:week")]
+    end
+
+    subgraph DUR["Durable"]
+        K[["Kafka<br/>game.completed"]]
+        GDB[("Game Result DB<br/>+ move archive in AWS S3")]
+        UDB[("User DB<br/>primary + replicas")]
+    end
+
+    CA -->|"HTTPS: login, top 10, my rank"| API
+    API -->|"GET /leaderboard/top, /rank"| LBS
+    API -->|"GET, PUT /users"| US
+    CA <-->|"WSS: join queue, move, events"| WG
+    CB <-->|"WSS"| WG
+    WG -->|"SET user to gateway, TTL"| PR
+    WG -->|"join, leave queue"| MM
+    MM <-->|"ZADD, atomic claim in Lua"| MQ
+    MM -->|"create game: id, players"| GS
+    WG -->|"move: game_id, seq, move"| GS
+    GS <-->|"HSET state, RPUSH move, ack after write"| GR
+    GS -->|"lookup opponent gateway"| PR
+    GS -->|"push event to gateway"| WG
+    GS -->|"outbox: game.completed, key game_id"| K
+    K -->|"consume"| LBS
+    K -->|"consume"| US
+    K -->|"consume"| GDB
+    LBS <-->|"dedupe game_id, then ZINCRBY"| LR
+    US -->|"total score, rating"| UDB

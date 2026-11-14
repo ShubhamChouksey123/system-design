@@ -17,6 +17,8 @@
 
 > **Second golden rule:** whenever you draw a database, cache, queue, notification call, or any other recurring component, run its entry in [**Component Checklists**](#component-checklists--what-to-say-every-time-this-component-appears) below before moving on — the recurring miss across this log isn't forgetting a component, it's naming one and skipping a specific property of it.
 
+> **Third golden rule — be proactive:** the moment a component lands on the canvas, say one sentence of the form **"if X fails → so Y"** (see [Proactivity checklist](#proactivity-checklist--say-it-before-youre-asked)). The platform's top note in S20 and S21 was the same: failure modes, edge cases and the scaling checklist all arrived only when the interviewer asked.
+
 ---
 
 ## ① Functional Requirements
@@ -30,6 +32,7 @@
 - Who are the actors/clients (web, mobile, internal services)?
 - Which features are **in scope** vs explicitly **out of scope** for this session?
 - Any feature the prompt names explicitly (e.g. *analytics*) — capture it now, not at the end.
+- **Edge cases** for the main flow: disconnect and reconnect, abandon or timeout, retry and duplicate, two actors claiming the same thing (S21: disconnect, forfeit, both players claim a win).
 
 ---
 
@@ -66,6 +69,8 @@
 
 **Reusable constants:** `1 day ≈ 10^5 s` · `Peak ≈ 2× Avg` · `×3` replication · `1 byte = 8 bits`.
 
+> **Re-do the arithmetic once, with the unit spelled out** (players or games, requests or messages), then ask "does this feel like a lot or a little?" before moving on. S21 wrote ~30K concurrent players where the real figure was ~350K, and sized the Game Service from it.
+
 > Every number must force a decision (shard vs single DB, CDN vs origin, blob store vs filesystem). A figure with no consequence is incomplete.
 
 ---
@@ -77,6 +82,7 @@
 **Produce:** a box diagram — `client → LB / API gateway → services → cache → data store`, plus CDN / message queue / analytics pipeline as needed.
 
 **Checklist:**
+- **Before drawing, take 30 seconds to list every data store and service** — the first diagram should hold ~90% of the components; later additions should be optimizations (S21: the Game Result DB and presence-registry details came late).
 - Draw the **major components** and the **data flow** (arrows) for one end-to-end use case.
 - **Label every arrow** with the data passed and the protocol (HTTP / gRPC / async) — a session-01 gap.
 - Put **API signatures** on the canvas: `POST /urls {longUrl} → 201 {shortUrl}`.
@@ -116,6 +122,7 @@
 - **Indexing strategy:** which fields are indexed and which queries they serve.
 - **Design for the use cases:** if analytics is required, include fields for it (click count, user agent, referrer, timestamp) — a session-01 miss.
 - Note **hot vs cold** data and how it's stored/tiered.
+- **Time-box the API and schema** (about 2 min for endpoints, 3 min for tables) and say "I'll come back to X" if you cut it short — they sat on the agenda and went unwritten in S18, S20 and S21.
 
 ---
 
@@ -142,6 +149,23 @@
 - **Monitoring & alerting:** dashboards, SLO-based alerts, on-call runbooks.
 - **Metrics to track:** latency (p95/p99), error rate, QPS, cache hit ratio, replication lag, queue depth, storage growth.
 - **Wrap-up extras:** recap the design, name the top **bottleneck**, and describe handling the **next 10× of scale** and key **failure modes**.
+
+---
+
+## Proactivity checklist — say it before you're asked
+
+**Why:** the most repeated platform note is not a missing component but a missing *unprompted sentence* — failure modes, edge cases and scaling depth all surfaced only on a prompt (S14, S17, S20, S21). Run this as a routine so it does not depend on memory under pressure.
+
+**The sentence, for every component you draw:** *"If **[component]** fails, **[what happens]**, so I **[mitigation]**."* — e.g. "If Redis fails over, replication is async so the last writes can be lost, so the client resends unacked moves by sequence number." About 10 seconds each.
+
+| When | Say, without being asked |
+|---|---|
+| After requirements | Disconnect, abandon, retry, duplicate, and two actors claiming one thing; what is **in** scope for each |
+| After estimation | The one number that decides something; the arithmetic re-checked with its unit; the hottest unit of load, not just the aggregate |
+| After the architecture | Per store: shard key, hot partition, replica lag, failover loss window. Per queue or event: duplicate and replay handling |
+| Before trade-offs | Per decision: chose X over Y because Z, **switch if W**; consistency split per path (CP write / AP read) |
+| Scaling | Shard key, hot partitions, multi-region consistency, WebSocket connection limits, rate limiting and backpressure |
+| Wrap-up | Named monitoring signals with alert thresholds, the top bottleneck, the next 10×, and the API and schema if they were skipped |
 
 ---
 
@@ -172,6 +196,7 @@
 | **Invalidation rule** — invalidate-on-write, with TTL as the backstop | Recurring Action Item; S06 | [caching](../concepts/06-caching/caching.md) |
 | **The staleness window**, and when it's unacceptable | S01 — route a user's own writes to primary or the replica that has them | [consistency models](../concepts/08-distributed-systems/consistency-models.md) |
 | **Hot-key handling** — shard by key, name the hot shard, don't just "add more nodes" | S07 | [caching](../concepts/06-caching/caching.md) |
+| **Failover loss window** — Redis replication is **asynchronous**, so a promoted replica can miss the last writes; say what covers them (client resend, replay from the source of truth). AOF is `fsync everysec`, not "every 30 s" | S21 answered a Redis crash with "a replica is promoted, no data loss" | [Redis & Memcached](../concepts/06-caching/redis-and-memcached.md) |
 | **Is the cached state ephemeral-and-rebuildable, or does it need a durable backstop** | S07 put a DB *behind* an ephemeral counter (wrong direction); S16/S17's window state is correctly ephemeral, rebuilt from the stream if lost | [Redis ZSET](../concepts/06-caching/redis-sorted-sets.md) |
 
 ### Message Queue / Kafka (or any async broker)
@@ -184,6 +209,7 @@
 | **Retry policy with a stated terminal case** — retry-then-dead-letter-queue + alert, not an open-ended retry loop | S12's heartbeat-reassignment had no answer for a task that keeps failing | Recurring Action Item #17; [message queue](../concepts/07-messaging-and-events/message-queue.md) |
 | **Topic isolation** by provider/tenant/priority, when traffic classes genuinely differ | S14 isolated by provider but not by urgency (OTP vs. marketing blast sharing a queue) | [message queue](../concepts/07-messaging-and-events/message-queue.md) |
 | **Consumer lag** named as a monitored signal | S17, S12 | [Observability](../concepts/09-reliability-and-operations/observability.md) |
+| **Idempotent consumer** — dedupe on the event id (`SET done:{id} NX`) before any non-idempotent write such as `ZINCRBY`; publish **one** event and let each consumer read it, not a direct call **plus** an event | S21's leaderboard would count a replayed `game.completed` twice, and the Game Service both called the User Service and published to Kafka | [Event-Driven Architecture](../concepts/07-messaging-and-events/event-driven-architecture.md) · [S21](./21-session/README.md#what-lost-points--and-the-fix) |
 
 ### Notification / any external API call (PagerDuty, Slack, email, payment provider, etc.)
 
@@ -218,7 +244,25 @@
 | **The concurrent-connection count**, sized explicitly — it's the number that actually designs the system | S08 sized QPS and storage but never ~1M+ connections; S09 computed it | [Real-Time Communication](../concepts/04-apis/realtime-communication.md) |
 | **Presence registry** (`user_id → gateway_id`) + per-gateway pub/sub for routing | S08's core unsolved miss; S09 landed it | [Real-Time Communication](../concepts/04-apis/realtime-communication.md) |
 | **The fan-out model, named** — push / pull / hybrid | Unnamed across S06, S08, S09, S10; S11 named it | [Real-Time Communication](../concepts/04-apis/realtime-communication.md) |
+| **Open the socket when the user enters the app or lobby, not when the event happens** — the "match found" push needs a connection already registered in the presence registry | S21 switched HTTP → WebSocket at match time | [WebSockets](../concepts/04-apis/websockets.md) |
 | **Failover = reconnect → re-register → sync from cursor**, and connection draining on a planned shutdown | S09 got reconnect-resume; draining stayed open | [Real-Time Communication](../concepts/04-apis/realtime-communication.md) |
+
+### Stateful Session Owner (game server, live room, collaborative document)
+
+| Say this | Why | Evidence |
+|---|---|---|
+| **One owner per session** — consistent hashing on the session id, state in memory or a sharded store, moves applied in order | S21's `game_id` hash was right; say *why* (no cross-node locks, ordered moves) and what happens when the owner dies (a new owner loads state, clients resume by `seq`) | [Load Balancing & Consistent Hashing](../concepts/03-networking-and-delivery/load-balancing-and-consistent-hashing.md) |
+| **Ack only after the write; the client resends by sequence number; the server dedupes by it** | S21 conceded lost moves on a crash instead of this | [Write-Ahead Log & Durable Ingestion](../concepts/08-distributed-systems/write-ahead-log-and-durable-ingestion.md) |
+| **The server decides the outcome** — clients never report a result, so a disputed result cannot exist | The platform's edge case "both players claim they won" | [Concurrency Control](../concepts/08-distributed-systems/concurrency-control.md) |
+| **Disconnect rule** — hold the seat N seconds, then forfeit; reconnect resumes from the last `seq` | S21 never raised it | [Resilience Patterns](../concepts/09-reliability-and-operations/resilience-patterns.md) |
+| **Shard by session id; replicas are for failover, not write capacity**, and ops/s per node decides the shard count | S21 gave write-heavy state a writer plus two readers | [Redis & Memcached](../concepts/06-caching/redis-and-memcached.md) |
+
+### Matchmaking / any "pair or claim exactly once" step
+
+| Say this | Why | Evidence |
+|---|---|---|
+| **The claim is one atomic find-and-remove** (Lua script or `ZPOPMIN`), so two matchers cannot take the same player | S21 and S20 (two drivers, one order) both missed the atomic claim | [Concurrency Control](../concepts/08-distributed-systems/concurrency-control.md) |
+| **Match on a rating, with a window that widens as the wait grows**, and a timeout with a terminal case | S21's "±1 level after 30 s" was good; level (games played) is not skill | [Redis Sorted Sets](../concepts/06-caching/redis-sorted-sets.md) |
 
 ### Object / Blob Storage
 
@@ -266,6 +310,8 @@ Problem: ________________________________________________
    - core ops / APIs:
    - in scope / out of scope:
 
+Time boxes (say them out loud):  requirements __ · estimate __ · design __ · API + schema __ · trade-offs __ · monitoring __
+
 ② Non-functional (Availability · Scalability · Reliability · Performance · Security)
    - availability (nines):        latency (p95/p99):
    - read:write ratio:            security notes:
@@ -274,8 +320,9 @@ Problem: ________________________________________________
    - QPS (write / read):          storage/yr (×3):
    - bandwidth:                   servers (peak ÷ per-server):
 
-④ Architecture sketch
+④ Architecture sketch   (first: list every store + service, 30 s)
    - components + data flow (labeled arrows, API signatures):
+   - per component: "if X fails → so Y":
 
 ⑤ Walkthrough
    - write path:                  read path:
