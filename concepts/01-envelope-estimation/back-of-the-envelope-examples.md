@@ -177,9 +177,49 @@ Storage/year ×3 ≈ 870 PB/year ≈ ~0.9 EB/year
 
 ---
 
+## 7. Compute — Number of WebSocket Servers (online game, 5 million DAU)
+
+### Assumptions
+
+| Assumption | Value |
+|---|---|
+| DAU | 5,000,000 |
+| Time with an open socket / user / day | 100 min (10 games × 10 min) = 6,000 s |
+| Messages per connection (sent + received) | ~1 msg/s while playing |
+| Heartbeat | 1 ping per 25 s (negligible) |
+| Memory per connection | ~20 KB |
+| One gateway node | 16 GB RAM, ~50% usable for sockets; file-descriptor limit raised to 1M |
+| Message capacity of one node (TLS + JSON) | ~50K msg/s |
+| Target utilization | ≤ 70% of the limit (room for a failed node and a reconnect storm) |
+
+### Math
+```
+Concurrent connections (Little's law)
+  = DAU × connected seconds / seconds per day
+  = 5,000,000 × 6,000 / 10^5            = 300,000 average
+Peak (~2×)                              = 600,000
+
+Three limits per node — the smallest one decides:
+  Memory   : 8 GB / 20 KB               = 400,000 connections
+  File desc: 1,000,000 limit            = 1,000,000 connections
+  Messages : 50,000 msg/s / 1 msg/s     =    50,000 connections   ← the limit
+
+Nodes at the limit   = 600,000 / 50,000          = 12
+Nodes at 70% target  = 600,000 / (50,000 × 0.7)  ≈ 17 → 18
+
+Presence registry (user → gateway)
+  Entries  = 600,000 × ~100 B            ≈ 60 MB
+  Writes   = 600,000 refreshes / 25 s    ≈ 24,000 writes/s
+```
+
+### Takeaway
+You need **about 12 gateways at the limit, 18 with headroom** — and the limit is the **message rate, not the socket count**: memory and file descriptors would allow 400K+ sockets per node, but TLS and JSON handling run out at ~50K. The **messages per connection per second** is the biggest lever: a busy group chat at 5 msg/s would cut a node to ~10K connections and the fleet grows to **~60+ nodes**. Two side effects: losing 1 of 18 nodes drops ~33K sockets that reconnect together, so clients need **backoff with jitter**; and heartbeat refreshes make the **presence registry a ~24K writes/s** store (one Redis node, but not a database). See [WebSockets](../04-apis/websockets.md) and [Session 21](../../practice/21-session/README.md).
+
+---
+
 ## Cross-Example Patterns (what interviewers want you to notice)
 
-1. **One term usually dominates.** Media > text (Ex. 4); egress > everything for streaming (Ex. 2, 5). Find the dominant term and design around it.
+1. **One term usually dominates.** Media > text (Ex. 4); egress > everything for streaming (Ex. 2, 5). Find the dominant term and design around it. For WebSockets (Ex. 7) the limit is message rate, not socket count.
 2. **Scale changes the answer qualitatively.** 200 Gbps (Ex. 2) → load balancer + CDN. 200 Tbps (Ex. 5) → edge caches inside ISPs. Same formula, different architecture.
-3. **Every estimate hinges on 1–2 assumptions.** Per-server QPS (Ex. 3), bitrate (Ex. 2/5), photos-per-user (Ex. 6). Call these out — they're where the interviewer probes.
+3. **Every estimate hinges on 1–2 assumptions.** Per-server QPS (Ex. 3), bitrate (Ex. 2/5), photos-per-user (Ex. 6), messages per connection per second (Ex. 7). Call these out — they're where the interviewer probes.
 4. **Always end with the decision.** The number is only useful because it forces a choice: shard vs. single DB, CDN vs. origin, blob store vs. filesystem.
