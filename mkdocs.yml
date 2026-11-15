@@ -100,6 +100,7 @@ not_in_nav: |
   practice/19-session/script.md
   practice/20-session/script.md
   practice/21-session/script.md
+  practice/22-session/script.md
 
 nav:
   - Home: index.md
@@ -185,3 +186,4 @@ nav:
       - "Session 19 — Hotel Booking System": practice/19-session/README.md
       - "Session 20 — Food Delivery Platform": practice/20-session/README.md
       - "Session 21 — Online Gaming Platform": practice/21-session/README.md
+      - "Session 22 — Proximity Server": practice/22-session/README.md

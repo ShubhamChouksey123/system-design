@@ -1,0 +1,48 @@
+flowchart LR
+    U["User app"]
+    O["Business owner app"]
+    API["API Gateway<br/>auth, rate limit"]
+
+    subgraph SVC["Services - stateless, many pods"]
+        SS["Search Service<br/>geohash + 8 neighbours<br/>exact distance filter, rank, page"]
+        BRS["Business Read Service"]
+        BWS["Business Write Service"]
+        W["Cache Update Worker"]
+        RELAY["Outbox Relay"]
+        WARM["Cache Warmer<br/>batch, before traffic"]
+    end
+
+    subgraph CACHE["Redis - each shard has a primary and a replica"]
+        SC[("Search cache<br/>cell:prefix:category<br/>set of id, lat, lng")]
+        BC[("Business cache<br/>id to details")]
+    end
+
+    subgraph DB["PostgreSQL"]
+        DBP[("Business DB PRIMARY<br/>business + outbox")]
+        DBR[("Business DB REPLICA<br/>other AZ")]
+    end
+
+    K[["Kafka<br/>business.changed<br/>key business_id"]]
+
+    U -->|"GET /v1/search?lat,lng,radius,category,cursor"| API
+    O -->|"POST, PUT, DELETE /v1/businesses"| API
+    API --> SS
+    API -->|"GET /v1/businesses/id"| BRS
+    API -->|"write"| BWS
+
+    SS -->|"9 cell reads, pipelined"| SC
+    SS -->|"MGET one page of ids"| BC
+    SS -.->|"cell miss: one query per cell, single flight"| DBR
+    BRS --> BC
+    BC -.->|"miss"| DBR
+
+    BWS -->|"one transaction: row + outbox row"| DBP
+    DBP -->|"replication"| DBR
+    DBP -->|"read new outbox rows"| RELAY
+    RELAY -->|"publish"| K
+    K -->|"consume"| W
+    W -->|"SREM old cell, SADD new cell"| SC
+    W -->|"DEL or SET id"| BC
+
+    WARM -.->|"scan all rows"| DBR
+    WARM -.->|"fill all cells"| SC
