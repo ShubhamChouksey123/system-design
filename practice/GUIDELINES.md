@@ -63,6 +63,17 @@ This is the reference answer and the reason the page has lasting value. It MUST 
 | **Design trade-offs** | The senior signal: for each major decision, **the choice → the alternatives → why this one** (and when you'd switch). Split consistency per path (CP write / AP read) where it applies. |
 | **Logging, Monitoring & Alerts** | **Name the concrete signals, not the word "monitoring."** A short list of specific, alertable metrics for *this* design — e.g. **DLQ depth**, **cache hit ratio**, **consumer lag**, **error rate per dependency**, **circuit-breaker-open duration**, **replication lag** — each paired with what triggers an alert. "Logging, monitoring, and alerts" as a bare requirement with no named signal is half-credit (see [S14](./14-session/README.md#what-lost-points--and-the-fix)); this sub-part is where it gets made concrete. |
 
+**Writing style — use ASD-STE (Simple Technical English).** Write the whole `## The ideal design` section, including its diagram alt text, in simple technical English so a reader whose first language is not English can follow it:
+
+- One idea in each sentence. Keep sentences short: about 20 words for descriptions, at most 25 for steps.
+- Use the active voice and the simple present tense: "The server sends the ack", not "The ack is sent".
+- Use simple, common words. Use one word for one meaning, and keep the same technical term every time (choose `replica`, and do not mix it with `secondary` or `follower` in one section).
+- Do not use idioms, slang, or humor. Do not use "etc." or "e.g."
+- Keep the technical terms, commands, and numbers exactly as they are. Tables, code blocks, and the diagram stay as they are.
+- For a trade-off, write "X, not Y" first. Then write the benefit, then "Cost:" and the cost.
+
+The post-mortem sections (requirements, scorecard, what lost points) can keep a natural voice.
+
 An "architecture at a glance" `Layer \| Component \| Store` table is a good companion to the diagram but does not replace it.
 
 ## 5. Honesty & scoring conventions
@@ -120,6 +131,7 @@ Block elements need a **blank line before and after**, or GitHub/MkDocs treat th
 □ Every lost-point row has a concrete fix + a Study cross-link into concepts/
 □ Ideal Design section is self-contained and has ALL of §4:
     framing · ideal estimation · functional + non-functional reqs · Mermaid diagram · schema · storage choices (engine + why, per store) · trade-offs · logging/monitoring/alerts (named signals, not the bare word "monitoring")
+□ Ideal Design section is in ASD-STE: short active sentences, one idea each, one word for one term (§4)
 □ Ideal-design diagram is Mermaid (.mmd) rendered to a same-named .png at ≥5× — ≥6× if wide/dense, ~4000+ px longest edge (§7)
 □ Every number ties to a decision (§6)
 □ Diagram alt text is plain (no parentheses/brackets); every box is wired
