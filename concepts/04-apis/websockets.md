@@ -38,7 +38,6 @@ Client                                   Server
 | Handshake | Plain HTTP/1.1 `Upgrade` → `101`; after that it is **not HTTP** (frames, not requests) |
 | Frames | Small header (2–14 B) + payload; text or binary; **ping/pong** and **close** are control frames |
 | Transport | `ws://` (plain) · **`wss://`** (TLS — always use in production; also gets through proxies) |
-| Over HTTP/2 | Possible (RFC 8441) but most deployments still use HTTP/1.1 upgrade |
 | Subprotocols | `Sec-WebSocket-Protocol` negotiates the message format (JSON, Protobuf, STOMP, MQTT-over-WS) |
 
 ## 3. Why the connection tier is hard
@@ -73,8 +72,7 @@ producer -> lookup presence(user) -> publish to gateway-A channel -> gateway-A -
 - **Reconnect with exponential backoff + jitter** — otherwise a gateway restart makes every client retry at the same instant (thundering herd).
 - **Resume, don't restart:** client sends the `last_event_id` it saw; server replays from a short buffer or the durable log. WebSocket gives **no delivery guarantee** — a message sent just as the socket dies is lost.
 - **Durability lives elsewhere:** write messages to the DB / Kafka first, then push over the socket. If the user is offline, fall back to [push notifications](./realtime-communication.md) and sync on next open.
-- **Ordering:** per-connection order is preserved by TCP; across servers add a sequence number per conversation.
-- **Idempotent handling:** retries and replays mean the client may see an event twice — dedupe by message id.
+- **Ordering and duplicates:** per-connection order is preserved by TCP; across servers add a sequence number per conversation. Retries and replays can deliver an event twice — dedupe by message id.
 
 ## 6. Security
 
@@ -84,9 +82,21 @@ producer -> lookup presence(user) -> publish to gateway-A channel -> gateway-A -
 | Cross-site hijacking | Validate the **`Origin`** header; use SameSite cookies or tokens, not ambient credentials alone |
 | Token expiry on a long-lived socket | Re-auth periodically or close with a code so the client reconnects with a fresh token |
 | Abuse / flooding | Per-connection **message rate limit** and max frame size; cap connections per user |
-| Plaintext | `wss://` only |
 
-## 7. Technologies
+## 7. Monitoring — the signals that actually matter
+
+Naming "we'll monitor it" is half-credit — name these signals and when to alert (see [Observability](../09-reliability-and-operations/observability.md)). **Lead with connections per gateway and the reconnect rate:** they show whether the tier from §3 has capacity and whether a deploy or failure started a storm.
+
+| Signal | What it means | Alert when |
+|---|---|---|
+| **Connections per gateway** | Open sockets on each node against its limit (~50K) | Above ~80% of the limit, or one node far above its peers |
+| **Connect / reconnect rate** | New sockets per second; a spike means clients are dropping and retrying | Several times the baseline, or still high after a deploy settles |
+| **Message delivery latency (p99)** | Time from send to the recipient's socket | Above the feature's budget (for example ~100 ms for live play) |
+| **Send-queue depth / slow-consumer drops** | Clients that cannot read fast enough fill the bounded buffer | Drops or forced disconnects trend up |
+| **Heartbeat (ping/pong) timeouts** | Dead peers, or a network or gateway problem | Rate above baseline |
+| **Presence-lookup misses** | A push for a user with no registered gateway (stale registry, or a backplane gap) | Sustained rise — messages are going nowhere |
+
+## 8. Technologies
 
 | Technology | Type | Notes |
 |---|---|---|
@@ -97,14 +107,13 @@ producer -> lookup presence(user) -> publish to gateway-A channel -> gateway-A -
 | **Redis pub/sub, Kafka** | Backplane | Cross-gateway delivery; Redis pub/sub is fire-and-forget, Kafka is replayable |
 | **MQTT** | Alternative | Lightweight pub/sub for mobile and IoT, with QoS levels |
 
-## 8. When *not* to use it
+## 9. When *not* to use it
 
 - One-directional server → client updates → **SSE** is simpler (auto-reconnect, plain HTTP).
 - Infrequent updates (every ≥ 30 s) → polling or push notifications cost less than holding a socket open.
 - Clients behind hostile proxies that strip Upgrade → fall back to long polling (Socket.IO does this).
+- **Worked use:** [Session 20 — Food delivery](../../practice/20-session/README.md) (~180K driver and buyer sockets, presence registry, throttled location pushes).
 
-Worked use: [Session 20 — Food delivery](../../practice/20-session/README.md) (~180K driver and buyer sockets, presence registry, throttled location pushes).
+## 10. One-Paragraph Summary (for quick revision)
 
-## 9. One-Paragraph Summary (for quick revision)
-
-A **WebSocket** starts as an HTTP `Upgrade` (`101 Switching Protocols`) and becomes a persistent, **full-duplex** frame channel (`wss://` in production, **ping/pong** heartbeats to catch dead peers). Its difficulty is the **stateful connection tier**: one server holds ~50K–100K sockets, so you balance by least connections, drain on deploy, and bound per-client buffers. Because the producer is rarely the gateway holding the socket, keep a **presence registry** (user → gateway, TTL by heartbeat) and a **pub/sub backplane** (Redis, Kafka) to route messages, and publish once per topic for fan-out. Delivery is **not guaranteed**: persist first, reconnect with **backoff + jitter**, resume from a `last_event_id`, dedupe by message id, and fall back to push notifications when offline. Authenticate in the handshake, check `Origin`, rate-limit messages. Prefer **SSE** for one-way streams and polling for rare updates.
+A **WebSocket** starts as an HTTP `Upgrade` (`101 Switching Protocols`) and becomes a persistent, **full-duplex** frame channel (`wss://` in production, **ping/pong** heartbeats to catch dead peers). Its difficulty is the **stateful connection tier**: one server holds ~50K–100K sockets, so you balance by least connections, drain on deploy, and bound per-client buffers. Because the producer is rarely the gateway holding the socket, keep a **presence registry** (user → gateway, TTL by heartbeat) and a **pub/sub backplane** (Redis, Kafka) to route messages, and publish once per topic for fan-out. Delivery is **not guaranteed**: persist first, reconnect with **backoff + jitter**, resume from a `last_event_id`, dedupe by message id, and fall back to push notifications when offline. Authenticate in the handshake, check `Origin`, rate-limit messages. Monitor **connections per gateway, reconnect rate, delivery latency p99, send-queue drops and presence-lookup misses**. Prefer **SSE** for one-way streams and polling for rare updates.
