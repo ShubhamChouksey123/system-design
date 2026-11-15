@@ -70,7 +70,7 @@ Scored by the mock platform. Compared against the previous session (S20).
 | What I missed in the room | What a senior would say | Study |
 |---|---|---|
 | **Concurrent players off by ~10×, and the error survived** — `5M × 10 × 600 s / 86,400` was written as 30K (60K peak); the real figure is ~350K (~700K peak). The Game Service was then sized at "30 to 60 instances" from it | Use Little's law and **re-check the arithmetic before moving on**: 25M games/day ≈ 250/s × 600 s ≈ **150K games ≈ 300K players** (≈ 600K at peak), which at ~50K sockets per gateway is **~12 gateways**, not a handful. Say the unit out loud: players, not games. **Sanity-check against intuition** — 500 (or 30K) concurrent players out of 5M DAU should feel too low immediately (the platform called the first figure "a red flag"). | [Estimation](../../concepts/01-envelope-estimation/back-of-the-envelope-estimation.md) · [WebSockets](../../concepts/04-apis/websockets.md) |
-| **Players and games conflated** — 5M × 10 counted per player; score writes (one per game) and moves (shared by two players) were double-counted. No storage figure, no Redis shard count | 25M games/day ≈ 250 games/s (500 peak); **one score write per game ≈ 250/s**; moves ≈ 125K/s avg, **250K/s peak**. At ~100K ops/s per Redis node that is **3+ shards, 6 with headroom** — ops/s, not RAM (~300 MB of live state), decides the shard count. | [Estimation](../../concepts/01-envelope-estimation/back-of-the-envelope-estimation.md) · [Redis & Memcached](../../concepts/06-caching/redis-and-memcached.md) |
+| **Players and games conflated** — 5M × 10 counted per player; score writes (one per game) and moves (shared by two players) were double-counted. No storage figure, no Redis shard count | 25M games/day ≈ 250 games/s (500 peak); **one score write per game ≈ 250/s**; moves ≈ 125K/s avg, **250K/s peak**. At ~100K ops/s per Redis node that is **3+ shards, 6 with headroom** — ops/s, not RAM (~750 MB of live state), decides the shard count. | [Estimation](../../concepts/01-envelope-estimation/back-of-the-envelope-estimation.md) · [Redis & Memcached](../../concepts/06-caching/redis-and-memcached.md) |
 | **A crashed Game Service was answered with "that would be lost"** — and the Redis answer was "a replica is promoted, so no data loss" with state synced to an "append-only log every 30 s" | **Ack a move only after it is written** to the replicated Redis state; the client attaches a **sequence number** and resends anything unacknowledged, and the server drops duplicates by sequence. A stateless Game Service that dies mid-move loses nothing the client was told succeeded. Redis replication is **asynchronous**, so say the last few writes can be lost on failover; AOF is `fsync everysec` (about 1 s), not 30 s. | [Redis & Memcached](../../concepts/06-caching/redis-and-memcached.md) · [Write-Ahead Log & Durable Ingestion](../../concepts/08-distributed-systems/write-ahead-log-and-durable-ingestion.md) |
 | **Matchmaking had no atomic claim** — two matchers (or two retries) can both take the same waiting player from a Redis set | One **Lua script** (or `ZPOPMIN`) that finds a waiting player in the rating window and **removes** them in one step; the second matcher gets nothing. Keep a **rating** (Elo), not games played, and widen the window with wait time. | [Concurrency Control](../../concepts/08-distributed-systems/concurrency-control.md) · [Redis Sorted Sets](../../concepts/06-caching/redis-sorted-sets.md) |
 | **WebSocket opened "at match time"** — then how does a waiting player learn a match was found? Presence was only registered after the match | **Open the WebSocket when the player enters the lobby**; the gateway registers `user_id → gateway_id` (TTL by heartbeat) at connect. The platform also noted the presence registry's details (purpose, data structure, when it is populated) needed prompting: state all three **as soon as you draw it** — here a Redis string per user, written at connect, refreshed by heartbeat, deleted on disconnect. The "match found" event is then a push, and reconnects have a place to resume. | [WebSockets](../../concepts/04-apis/websockets.md) · [Real-Time Communication](../../concepts/04-apis/realtime-communication.md) |
@@ -111,28 +111,28 @@ Scored by the mock platform. Compared against the previous session (S20).
 | Concurrent games and players | 250/s × ~600 s (Little's law) ≈ **150K games ≈ 300K players**. Peak: **~600K players** | Sets the size of the connection tier |
 | WebSocket gateways | 600K ÷ ~50K sockets per node ≈ **12 gateways** (add headroom) | The tier is stateful. It needs a presence registry. Use least-connections balancing. Drain a node before a deploy |
 | Moves | 500 moves per game × 250 games/s ≈ **125K/s average, ~250K/s peak**. One game sees fewer than 1 move/s | The load is many small games, not one hot key. Sharding by `game_id` spreads the load evenly |
-| Game-state Redis | ~150K live games × ~2 KB ≈ **~300 MB** (600 MB at peak). 250K writes/s ÷ ~100K per node | RAM is small. **Operations per second set the size**: 3+ shards, 6 with headroom. Use Redis Cluster by `game_id` |
+| Game-state Redis | ~150K live games × (~2 KB board state + ~3 KB move list) ≈ **~750 MB** (~1.5 GB at peak). 250K writes/s ÷ ~100K per node | RAM is small. **Operations per second set the size**: 3+ shards, 6 with headroom. Use Redis Cluster by `game_id`. Each shard has one primary and one replica in another AZ, so 12 nodes in total |
 | Matchmaking | 2 joins per game ≈ **500 joins/s** (1K peak) | The volume is low. The hard part is the **atomic claim** |
 | Score updates | One per completed game ≈ **250/s** (500 peak) | One Redis sorted-set node is enough. The risk is duplicates, not load |
-| Bandwidth | 250K moves/s × ~100 B ≈ **25 MB/s** (~200 Mbps) to opponents | This is small. Bandwidth is not a problem |
-| Storage | Result row ~200 B × 25M ≈ **5 GB/day ≈ 1.8 TB/yr**. Moves ~3 KB per game ≈ **75 GB/day** (~27 TB/yr) | Keep results in a database. Keep the move list in a cold archive in AWS S3. Do not use it on the hot path |
+| Bandwidth | 250K moves/s × ~100 B per message on the wire (JSON, `game_id`, `seq`, headers) ≈ **25 MB/s** (~200 Mbps) to opponents | This is small. Bandwidth is not a problem |
+| Storage | Result row ~200 B × 25M ≈ **5 GB/day ≈ 1.8 TB/yr**. Moves: store only the move, not the message: ~6 B in chess notation × 500 ≈ **~3 KB per game** ≈ **75 GB/day** (~27 TB/yr). If you stored the full 100 B message per move: 50 KB per game ≈ 1.25 TB/day (~450 TB/yr) | Keep results in a database. Keep the move list in a cold archive in AWS S3, in compact form, with a retention rule. Do not use it on the hot path. The 100 B and 6 B figures are assumptions: say which one you use |
 
 ### Functional & non-functional requirements (the ideal cut)
 
 - **Functional** — A user signs up and joins the matchmaking queue. The system matches players by **rating**. The server validates each move and runs a **game clock**. A player can resign, offer a draw, or **reconnect and resume**. A disconnect timeout causes a **forfeit**. When a game ends, the system updates the rating and total score. It also adds 1 to the weekly score. A user can see the weekly leaderboard (top 10 and own rank) and the game history.
-- **Non-functional** — Game state is **CP with a single writer per game** (one owner, no split brain). The leaderboard and history are **AP** (a lag of a few seconds is acceptable). A move round trip is **p99 under ~100 ms** inside a region. Matching takes about 30 s or less. The system does not lose an accepted move. Every wait has a timeout.
+- **Non-functional** — Game state is **CP with a single writer per game** (one owner, no split brain). The leaderboard and history are **AP** (a lag of a few seconds is acceptable). A move round trip is **p99 under ~100 ms** inside a region. Matching takes about 30 s or less. The system does not lose an accepted move, even when a Redis primary fails (the replica confirms the write before the ack). Every wait has a timeout.
 
 ### Ideal architecture
 
-![Architecture diagram for the ideal online gaming platform. Clients send HTTPS requests through an API Gateway to a Leaderboard Service for the top 10 and rank and to a User Service for accounts. Clients also hold WebSocket connections, opened at lobby entry, to a tier of WebSocket Gateways that register each user in a Redis presence registry and send join and leave requests to a Matchmaking Service. The Matchmaking Service claims players atomically from a Redis match queue sorted by rating and creates a game on a Game Service. The Game Service owns each game by hashing the game id, keeps state and the move list in a Redis Cluster sharded by game id, acknowledges a move only after the write, looks up the opponent gateway in the presence registry, and pushes events through the WebSocket Gateways. On completion the Game Service publishes a game completed event to Kafka keyed by game id. The Leaderboard Service dedupes by game id then increments a Redis sorted set for the week, the User Service updates total score and rating in the User DB, and a consumer writes the Game Result DB and a move archive in AWS S3.](./diagrams/ideal-design.png)
+![Architecture diagram for the ideal online gaming platform. Clients send HTTPS requests through an API Gateway to a Leaderboard Service for the top 10 and rank, to a User Service for accounts, and to a History Service that queries the Games DB by user and time. Clients also hold WebSocket connections, opened at lobby entry, to a tier of WebSocket Gateways that register each user in a Redis presence registry and send join and leave requests to a Matchmaking Service. The Matchmaking Service claims players atomically from a Redis match queue sorted by rating and creates a game on a Game Service. The Game Service owns each game by hashing the game id, keeps state and the move list in a Redis Cluster sharded by game id, where each shard has a primary and a replica in another availability zone, acknowledges a move only after the write reaches the replica, looks up the opponent gateway in the presence registry, and pushes events through the WebSocket Gateways. On completion the Game Service publishes a game completed event to Kafka keyed by game id. A Result Consumer inserts one row in the Games DB and writes one compressed move list per game to a move archive in AWS S3. The Leaderboard Service dedupes by game id and increments a Redis sorted set for the week, and can rebuild the weekly board from the Games DB after a loss. The User Service updates total score and rating in the User DB.](./diagrams/ideal-design.png)
 
 | Layer | Component | Store |
 |---|---|---|
 | Edge | API Gateway (HTTP), WebSocket Gateways (stateful, ~12 at peak) | Presence registry (Redis, TTL) |
 | Matching | Matchmaking Service | Match queue (Redis sorted set for each region, by rating) |
-| Gameplay | Game Service (owner = hash of `game_id`) | Game state and move list (Redis Cluster, by `game_id`) |
+| Gameplay | Game Service (owner = hash of `game_id`) | Game state and move list (Redis Cluster, by `game_id`; each shard has a primary and a replica in another AZ) |
 | Events | Kafka `game.completed`, key `game_id` | Replayable log |
-| Derived views | Leaderboard Service · User Service · Result consumer | Redis sorted set · User DB · Game Result DB + AWS S3 |
+| Derived views | Leaderboard Service · User Service · Result Consumer · History Service | Redis sorted set · User DB · Games DB · move archive in AWS S3 |
 
 ### Worked example — one game, from queue to leaderboard
 
@@ -143,7 +143,7 @@ Scored by the mock platform. Compared against the previous session (S20).
                                   no match in 5 s -> widen the window (the candidate's "±1 level" idea)
 4  create game on its owner       HSET game:G1 white A black B status ACTIVE turn 0     (owner = hash(G1))
 5  move                           client sends {G1, seq 7, e2e4}; server validates turn, legality, clock
-                                  HSET game:G1 board ...; RPUSH moves:G1 e2e4  -> ACK seq 7
+                                  HSET game:G1 board ...; RPUSH moves:G1 e2e4; WAIT 1 5  -> ACK seq 7
                                   GET presence:B -> gw-9 -> push {seq 7, e2e4} to B
                                   no ACK within a timeout -> client resends seq 7; server drops the duplicate
 6  game ends (mate / resign / timeout / forfeit)
@@ -154,16 +154,64 @@ Scored by the mock platform. Compared against the previous session (S20).
 ```
 
 - **Atomic claim (step 3)** — The matcher removes a player when it claims that player. Two matchers cannot take the same player. See [Redis Sorted Sets](../../concepts/06-caching/redis-sorted-sets.md).
-- **Ack after the write (step 5)** — A game server can crash before the write. Then it did not send an ack, and the client sends the move again. A game server can crash after the write. Then the new server resumes from Redis. The system never loses a move that the client knows succeeded.
+- **Ack after the write (step 5)** — The primary writes the move. Then `WAIT 1 5` waits up to 5 ms for the replica to confirm it. Only then does the server send the ack. If the game server crashes before the ack, the client sends the move again. If the primary fails after the ack, the replica already has the move, so the system does not lose a move that the client knows succeeded. `WAIT` adds about 1–2 ms across AZs (an assumption).
+- **Redis game state fails** — *One node fails:* Redis Cluster promotes the replica in a few seconds. Only the games on that shard are affected (about 25K of 150K games with 6 shards). The Game Service sends no acks during the failover, the clients show "reconnecting" and send their unacked moves again, and the server pauses the game clock. *A primary and its replica fail together:* the live games on that shard lose their state. Both players hold the full move list, so they send it again when they reconnect, and the new owner validates it and rebuilds the game. If that is not possible, mark the game `ABANDONED` and make no rating change. A checkpoint every N moves to a durable store is an optional backstop.
 - **Disconnect** — When the presence TTL ends, the system marks the player as disconnected. The game holds the seat for 30–60 s. Then the player forfeits. A client that reconnects sends its last `seq`. The server sends the moves that the client missed.
 - **Routing the push** — Look up the opponent in the presence registry. Or use one pub/sub channel for each gateway. See [WebSockets](../../concepts/04-apis/websockets.md) and [Redis Pub/Sub](../../concepts/06-caching/redis-pub-sub.md).
 - **Plain-language picture** — Think of a chess club with a referee at each table. The referee (game owner) writes each move on the scoresheet. Then the referee says "got it". A player who does not hear "got it" says the move again. The front desk (matchmaker) crosses a player off the waiting list when it seats that player.
+
+### Walkthrough — one move through the Game Service and Redis
+
+Player A sends move `seq 7` (`e2e4`) in game `G1`. Redis holds the game state on a **primary** with a **replica** in another AZ.
+
+![Sequence diagram of one chess move. Client A sends the move through WebSocket Gateway A to the Game Service that owns game G1. The Game Service reads the game state from the Redis primary if it is not in memory, validates the move, and writes it with one Lua script. The primary applies the write in memory and copies it to the Redis replica asynchronously. The Game Service then sends WAIT 1 5, the primary asks the replica for its replication offset, and the replica confirms. After one replica confirms, the Game Service acknowledges the move to Client A and looks up the gateway of Client B in the presence registry. Then the Game Service pushes the move to WebSocket Gateway B, which sends it to Client B.](./diagrams/move-walkthrough.png)
+
+| Step | Where | What happens |
+|:-:|---|---|
+| 1 | Client A → Gateway A | Client A sends `{G1, seq 7, e2e4}` over WSS. The gateway checks that the connection belongs to a player in `G1`. |
+| 2 | Gateway A → Game Service | The gateway hashes `G1` on the ring and forwards the move to the **owner** of `G1`. |
+| 3 | Game Service | The owner uses its copy of the game in memory. If it has no copy (a new owner, or a restart), it reads `game:G1` from the Redis primary: `last_seq`, `turn`, `board`, clocks. |
+| 4 | Game Service | The owner validates the move. Is `seq` equal to `last_seq + 1`? Is it A's turn? Is the move legal? Is A's clock still running? **Duplicate** (`seq ≤ last_seq`): skip to step 7 and send the ack again. **Gap** (`seq > last_seq + 1`): ask the client to send the moves after `last_seq`. |
+| 5 | Game Service → primary | The owner writes the move with **one Lua script**. The script checks `last_seq` again, so a second owner cannot write the same move. See the script below. |
+| 6 | Primary → replica | The primary applies the write in memory and returns `OK`. It copies the write to the replica **asynchronously**. The copy is not part of the reply. |
+| 7 | Game Service → primary | The owner sends `WAIT 1 5`. The primary asks the replica for its replication offset. The replica confirms that it applied the write. The primary returns `1`. If the replica does not answer in 5 ms, it returns `0`. |
+| 8 | Game Service → Gateway A → Client A | Result `1`: the owner sends **ack `seq 7`**. Result `0`: the owner sends no ack, and Client A sends the move again (see the table below). |
+| 9 | Game Service → presence registry | The owner reads `presence:B` and gets `gw-9`. It does this only **after** the replica confirmed the move. |
+| 10 | Game Service → Gateway B → Client B | The owner pushes `{seq 7, e2e4}` to gateway `gw-9`. The gateway sends it to Client B. Client B drops a duplicate by `seq`. |
+| 11 | Game Service | The owner stores the deadline for B's turn in the game hash and arms its timer. A new owner can arm the timer again from Redis. |
+
+```
+-- step 5: one atomic script on the primary
+if tonumber(redis.call('HGET', KEYS[1], 'last_seq')) == tonumber(ARGV[1]) - 1 then
+  redis.call('HSET', KEYS[1], 'board', ARGV[2], 'turn', ARGV[3], 'last_seq', ARGV[1], 'deadline', ARGV[4])
+  redis.call('RPUSH', KEYS[2], ARGV[5])        -- moves:G1
+  return 1
+end
+return 0                                        -- another owner or a duplicate wrote first
+```
+
+**Why the order matters**
+- **Ack after the replica confirms.** Then a promoted replica always has every acked move.
+- **Push to B after the replica confirms.** Then B never sees a move that a failover can remove.
+- **`WAIT` blocks only the Game Service call.** The Redis server keeps serving other games. Each game makes less than 1 move per second, so a pool of connections is enough.
+
+**What if it fails at this step?**
+
+| Failure point | What the client sees | Result |
+|---|---|---|
+| The Game Service dies before step 5 | No ack | Nothing is written. Client A sends `seq 7` again to the new owner. The new owner applies it |
+| The primary dies after step 5, before the replica has the write | No ack | The replica is promoted without `seq 7`. Client A sends it again. The new primary applies it |
+| The primary dies after step 7 | No ack, or an ack that was already sent | The replica has `seq 7`. A resend is a duplicate: the owner replies with the ack |
+| `WAIT` returns `0` (the replica is slow) | No ack | The client sends `seq 7` again. The primary already has it, so this is a duplicate. **The owner must run `WAIT` again before it acks.** Do not ack from the primary alone |
+| The Game Service dies after step 7, before the ack | No ack | Client A sends `seq 7` again. It is a duplicate, `WAIT` returns `1` at once, and the owner sends the ack |
+| Gateway B dies before step 10 | Client B sees nothing | Client B reconnects and sends its last `seq`. The owner sends the moves after it |
+| Primary and replica both die | No ack, or a lost move that was acked | See "How much data is lost" below. The clients rebuild the game from their move lists |
 
 ### Database schema
 
 | Table / key | Fields | Note |
 |---|---|---|
-| `games` | `game_id` (PK, ULID), `white_id`, `black_id`, `status` (`ACTIVE → FINISHED`, `ABANDONED`), `winner_id`, `result`, `region`, `started_at`, `ended_at` | **Crux table.** It is the source to rebuild the weekly board and the history. `ended_at` gives the week |
+| `games` | `game_id` (PK, ULID), `white_id`, `black_id`, `status` (`FINISHED`, `ABANDONED`), `winner_id`, `result`, `region`, `started_at`, `ended_at` | **Crux table.** The Result Consumer inserts one row when the game ends. The live `ACTIVE` state stays in Redis. The History Service reads it, and the Leaderboard Service rebuilds the weekly board from it. `ended_at` gives the week |
 | `users` | `user_id` (PK), `name`, `rating`, `level`, `total_score`, `games_played`, `created_at` | The User consumer updates it from `game.completed`. **Rating** drives matching |
 | `game_moves` (archive) | `game_id`, `seq`, `move`, `ts` | Cold data. One compressed object for each game in AWS S3. The hot copy is the Redis list |
 | `game:{id}` (Redis hash) + `moves:{id}` (list) | board, turn, clocks, status · ordered moves | Live state. Set a TTL after the game ends |
@@ -178,7 +226,7 @@ Scored by the mock platform. Compared against the previous session (S20).
 | Store | Category | Why this category, not another |
 |---|---|---|
 | `users` | **Relational** (PostgreSQL / MySQL) | The rows are small and structured. The system looks them up by key and updates them atomically (rating, total score). There are 10M rows |
-| Live game state and move list | **In-memory KV** (Redis Cluster, by `game_id`) | The write rate is ~250K writes/s with sub-millisecond latency. The state is small (~2 KB). The system discards it after the game. A database on the move path breaks the latency budget |
+| Live game state and move list | **In-memory KV** (Redis Cluster, by `game_id`, primary + replica in another AZ) | The write rate is ~250K writes/s with sub-millisecond latency. The state is small (~5 KB with the move list). The system discards it after the game. A database on the move path breaks the latency budget |
 | Match queue | **In-memory sorted set** (Redis) | It gives a range lookup by rating and an atomic remove. The data is short-lived. Players rejoin the queue after a loss |
 | Presence registry | **In-memory KV with TTL** (Redis) | An entry must end when the connection ends |
 | Weekly leaderboard | **In-memory sorted set** (Redis ZSET) | It gives top-N and rank in `O(log n)`. The data is derived. Rebuild it from `games` after a loss |
@@ -191,6 +239,7 @@ Scored by the mock platform. Compared against the previous session (S20).
 - **Single owner for each game (hash of `game_id`), not any server with a shared lock.** The server applies the moves of one game in order, with no lock across nodes. Cost: when the owner fails, the system must assign a new owner. The new owner loads the state from Redis. Clients resume by `seq`.
 - **Ack after the Redis write, not write-behind every 30 s.** The system does not lose a move that the client knows succeeded. Cost: one in-memory write on the hot path (microseconds). This is much cheaper than the candidate feared. Redis replication is asynchronous, so a failover can lose the last writes. We accept this. The client resend covers the moves without an ack.
 - **State in Redis, sharded by `game_id`, not one writer with read replicas.** Game state has many writes. Replicas add failover, not write capacity. Shard for throughput (ops/s). Replicate for availability.
+- **A replica in another AZ plus `WAIT 1`, not asynchronous replication alone.** Plain asynchronous replication can lose a move that the primary already acked. `WAIT 1` closes that gap for one extra millisecond or two. Cost: 12 nodes, not 6, and a failed `WAIT` means the move is not acked. It does not protect against a primary and a replica that fail together. For that case the clients' move lists are the backstop.
 - **Events, not a synchronous call to the User Service.** One `game.completed` event goes to three independent consumers. The log can replay. Cost: the total score lags by a few seconds. This is acceptable because it is not on the move path.
 - **Idempotent consumer (dedupe on `game_id`), not exactly-once delivery.** At-least-once Kafka plus a cheap marker gives the same result. Cost: one extra key for each game, kept for a week.
 - **Rebuild the board from `games`, not treat Redis as the source of truth.** The system can lose the sorted set and replay it. Cost: a rebuild job. Weekly keys make the reset a key rotation, not a delete.
@@ -208,11 +257,55 @@ Scored by the mock platform. Compared against the previous session (S20).
 | **WebSocket connections for each gateway** and reconnect rate | Near ~50K for each node. Reconnect storm | Capacity problem, or a gateway fails over |
 | **Game-state Redis ops/s and memory** for each shard | Near ~100K ops/s for each node | Add a shard before moves queue up |
 | **Redis failover count** | Any in production | Confirms that the resend path works. Check for lost writes |
+| **Redis replica lag and `WAIT` timeouts** | Lag > ~1 s, or timeouts rising | A failover now would lose moves, or the move path is slowing down |
 | **Forfeit and abandon rate** | Sharp rise | Disconnect handling is wrong, or a release is bad |
 | **`game.completed` consumer lag** (leaderboard, user, result) | > ~30 s | Leaderboard and total scores are old |
 | **Duplicate-event rate** (`done:{game_id}` hits) | Unusual spike | Replays, or a producer retry loop |
 | **Error rate and CPU for each service** | CPU > ~75% for a long time → scale out | Capacity (the candidate's rule, kept) |
 | **Concurrent players by region and hour** | Capacity plan | Business signal from the candidate's list |
+
+### Questions from the room — with ideal answers
+
+The interviewer asked these in [`script.md`](./script.md). The answers use the ideal design above.
+
+| # | Question asked | Ideal answer |
+|:-:|---|---|
+| 1 | How fresh must the leaderboard be? | A few seconds. The `game.completed` consumer lag is the freshness. Alert when lag is above ~30 s. Gameplay needs under ~100 ms. |
+| 2 | What if no player is at the same level? | Wait up to a timeout. Widen the rating window as the wait grows. The claim is one atomic Lua script, so two matchers cannot take the same player. After the timeout, tell the player and let them keep waiting or leave. |
+| 3 | The Game Service or Redis crashes before the 30 s sync. What happens? | Do not rely on a 30 s sync. The Game Service writes each move to the Redis primary and waits for the replica (`WAIT 1`) before the ack. A primary failure promotes the replica. See the data-loss table below. |
+| 4 | The Game Service dies before it writes a move. Is the move lost? | The client never got an ack, so it sends the same `seq` again. The server applies it once and drops duplicates by `seq`. The system loses nothing that the client knows succeeded. |
+| 5 | Can you reduce the data-loss window, or do you accept it? | Reduce it. The ack waits for the replica, which costs about 1–2 ms (an assumption). Do not write to a log on the move path. AOF `everysec` runs in the background. |
+| 6 | 500K writes/s at peak. How does the architecture cope? | Moves are ~250K/s at peak, spread over many small games. Shard the game state by `game_id`: 6 shards at ~42K ops/s each, each with a replica. Add ~12–15 Game Service instances (about 20K moves/s each, an assumption). |
+| 7 | How does game duration change the concurrent-player number? | Little's law: 250 games/s × ~600 s ≈ 150K games ≈ **300K players** (~600K at peak). This sets ~12 gateways. |
+| 8 | How do both players reach the same Game Service instance? | Hash `game_id` on the hop from the WebSocket gateways to the Game Service. Both gateways send the same `game_id` to the same owner. The API gateway is not involved. |
+| 9 | What if that Game Service instance dies mid-game? | The ring drops the node. The new owner loads `game:{id}` and `moves:{id}` from Redis on the next move. Each write checks `seq == last_seq + 1`, so a second owner cannot write. The turn deadline is in Redis, so the new owner arms the timer again. |
+| 10 | Which protocol holds the persistent connections? | WSS at a separate WebSocket gateway tier (an L4 balancer, or L7 with Upgrade support). About 50K sockets per node. Use least-connections balancing, a heartbeat every 20–30 s, and drain a node before a deploy. HTTP stays on the API gateway. |
+| 11 | How does the Game Service notify Player B? | Look up `presence:{B}` to get the gateway. Push the move to that gateway, which sends it on B's socket. If B is offline, B asks for the moves after its last `seq` when it reconnects. |
+| 12 | When is the presence registry filled, and with what? | At WebSocket connect, which is lobby entry. The key is `presence:{user_id}` and the value is `gateway_id`. A heartbeat refreshes the TTL. A disconnect deletes the key. |
+| 13 | How do you rebuild the weekly board if Redis is down? | Read the `games` table for the week (`ended_at`), count wins for each user, and write `lb:{week}` (or replay `game.completed` from Kafka). The dedupe marker `done:{game_id}` stops double counting. Run it as a batch job. Keep a replica so this is rare. |
+| 14 | What worries you at 3 AM? | The move path: a Redis shard failover, a gateway reconnect storm, a Game Service ring change. Not the User DB, because total score is derived from `games` and can be recomputed. |
+| 15 | What do you monitor? | See the monitoring table above: move latency, matchmaking wait, resends, connections per gateway, Redis ops/s and replica lag, failover count, consumer lag. |
+
+### How much data is lost when a service or cache dies
+
+The numbers assume the ideal design: 150K live games, 6 shards, ~0.8 moves/s per game, ~42K moves/s per shard at peak (~21K on average), and a replication lag of ~10 ms (an assumption).
+
+| What dies | Moves the client knew succeeded | Other data lost | What recovers it |
+|---|---|---|---|
+| **Game Service instance** | **0** | A move in flight (no ack): the client sends it again. Timers in memory, if you keep them only there | The new owner loads state from Redis. Keep the turn deadline in Redis |
+| **Game-state Redis primary**, with replica and `WAIT 1` | **0** | Unacked moves, about 1 per game on that shard (~25K games) | The replica is promoted. Clients send unacked moves again |
+| **Same, without `WAIT`** (plain async replication) | Up to ~200–400 moves on that shard (the replication lag) | The same unacked moves | Both players hold the full move list. They resend it, and the server validates it |
+| **Primary and replica together** | The whole live state of the shard (~25K games) unless rebuilt | The deadlines and clocks | Clients resend their move lists. Else mark the game `ABANDONED`, no rating change. A checkpoint every N moves is an optional backstop |
+| **The design as drawn in the room** (state in Redis, log every 30 s, whole cache lost) | Up to **30 s of moves: ~25 per game**, ~600K moves per shard on average (~1.25M at peak) | Everything since the last log write | Only the log. This is why a 30 s window is too long |
+| **Presence registry** | 0 | All entries (~600K users) | Gateways write them again at the next heartbeat (≤ ~30 s). Pushes fail until then, so clients resync by `seq` |
+| **Match queue** | 0 | Players waiting: about 500 joins/s × ≤30 s ≈ up to ~15K | Clients time out and join again |
+| **Leaderboard Redis** | 0 | The weekly board (it is derived) | Rebuild from `games` or Kafka. A replica makes this rare |
+| **WebSocket gateway** | 0 | None. ~50K sockets drop | Clients reconnect with jitter and resume by `seq`. Presence entries expire by TTL |
+| **Kafka broker** (replication 3, `acks=all`, `min.insync.replicas=2`) | 0 | None | The outbox republishes. Consumers dedupe on `game_id` |
+| **User DB primary** | 0 | Under ~1 s of `total_score` updates if replication is asynchronous | Promote a replica. Recompute the total from `games` |
+| **Games DB** (replicated) | 0 | A `games` row not yet written | Replay `game.completed`. The insert is idempotent on `game_id` |
+
+The rule in one line: **the ack is the line between lost and not lost.** The system loses nothing it has acked, and the client resends anything it has not.
 
 ## Takeaways to drill
 

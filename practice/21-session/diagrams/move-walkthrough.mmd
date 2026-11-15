@@ -1,0 +1,28 @@
+sequenceDiagram
+    participant A as Client A
+    participant GA as WebSocket Gateway A
+    participant GS as Game Service<br/>owner of G1
+    participant P as Redis primary<br/>game state
+    participant R as Redis replica<br/>other AZ
+    participant PR as Presence registry
+    participant GB as WebSocket Gateway B
+    participant B as Client B
+
+    A->>GA: move {G1, seq 7, e2e4}
+    GA->>GS: forward to the owner of G1 (hash of game_id)
+    GS->>P: HGETALL game:G1 (only if not in memory)
+    P-->>GS: last_seq 6, turn A, board, clock
+    Note over GS: validate seq, turn, legality, clock
+    GS->>P: Lua: if last_seq is 6 then HSET state, RPUSH move
+    P-->>GS: OK, applied in memory
+    P-)R: replicate the write (asynchronous)
+    GS->>P: WAIT 1 5
+    P->>R: report your replication offset
+    R-->>P: offset confirmed
+    P-->>GS: 1 replica confirmed
+    GS-->>GA: ack seq 7
+    GA-->>A: ack seq 7
+    GS->>PR: GET presence:B
+    PR-->>GS: gateway gw-9
+    GS->>GB: push {seq 7, e2e4}
+    GB->>B: move seq 7
