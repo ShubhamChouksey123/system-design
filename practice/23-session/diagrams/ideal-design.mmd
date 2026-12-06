@@ -1,0 +1,56 @@
+flowchart LR
+    CL["Customer app"]
+    AD["Admin app"]
+    API["API Gateway<br/>auth, rate limit"]
+    WR["Waiting Room<br/>admits about 2x seats<br/>for a hot show"]
+
+    subgraph CAT["Catalog - read-heavy, AP"]
+        SRCH["Search Service"]
+        CRS["Catalog Read Service"]
+        CWS["Catalog Write Service"]
+        ES[("Elasticsearch<br/>city, name, nearby")]
+        CC[("Catalog cache<br/>Redis")]
+        CDB[("Catalog DB<br/>primary + replica")]
+    end
+
+    subgraph BOOK["Booking - consistent, CP"]
+        BS["Booking Service<br/>reserve, confirm, cancel"]
+        PAY["Payment Service"]
+        REAP["Hold Reaper<br/>every 30 s"]
+        BDB[("Booking DB PRIMARY<br/>show_seat, booking,<br/>booking_seat, outbox")]
+        BDBR[("Booking DB REPLICA<br/>synchronous, other AZ")]
+        SM[("Seat map cache<br/>Redis, one bitmap per show")]
+    end
+
+    PP["Payment provider<br/>hosted card form, token"]
+    RELAY["Outbox Relay"]
+    K[["Kafka<br/>booking.events"]]
+    SMU["Seat Map Updater"]
+    NOTE["Notification Service<br/>ticket by email, SMS"]
+
+    CL -->|"GET /v1/search, /movies, /shows"| API
+    CL -->|"GET /v1/shows/id/seats"| API
+    CL -->|"POST /v1/bookings, Idempotency-Key"| API
+    AD -->|"POST, PUT, DELETE /v1/admin/..."| API
+    API --> SRCH --> ES
+    API --> CRS --> CC
+    CC -.->|"miss"| CDB
+    CRS -->|"seat chart"| SM
+    API --> CWS --> CDB
+    CDB -.->|"CDC: index, invalidate"| ES
+    API -->|"hot show"| WR
+    WR -->|"admitted"| BS
+    API -->|"normal show"| BS
+
+    BS -->|"one transaction: claim seats, booking, outbox"| BDB
+    BDB -->|"WAIT for replica"| BDBR
+    REAP -->|"release expired holds"| BDB
+    BS -->|"create payment"| PAY
+    PAY --> PP
+    PP -->|"webhook: paid"| PAY
+    PAY -->|"confirm booking"| BS
+
+    BDB -->|"read outbox"| RELAY --> K
+    K --> SMU
+    SMU -->|"set seat bits"| SM
+    K --> NOTE
