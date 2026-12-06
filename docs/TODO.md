@@ -48,7 +48,7 @@ Grouped by topic.
 *(could become its own numbered section, e.g. `03-distributed-systems/`)*
 - [ ] **Consistency models** — strong / eventual / causal / read-your-writes; quorum (`R + W > N`). *(only CAP/BASE inside databases-fundamentals today)*
 - [ ] **Consensus & leader election** — Raft / Paxos, Zookeeper; **distributed locks** (Redlock). *(touched in Kafka/MQ)*
-- [ ] **Distributed transactions** — 2PC, **Saga**, **outbox pattern / CDC**. *(Saga named in microservices, not explained)*
+- [x] **Distributed transactions** — 2PC, **Saga**, **outbox pattern / CDC**.
 - [ ] **Batch vs stream processing** — MapReduce, Spark, Flink. *(streaming touched in Kafka/EDA)*
 
 ## Networking & Traffic Management

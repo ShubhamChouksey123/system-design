@@ -27,7 +27,7 @@ The crux is not search or payment. Many buyers want the same seats at the same t
 | **Hot show** | A show with far more buyers than seats, for example an opening night. |
 | **Waiting room** | A queue that lets only some users into seat selection, so a hot show does not overload the database. |
 | **Idempotency key** | A token from the client. A repeated request with the same token returns the first result and does not book twice. |
-| **Outbox** | A row that is written in the same transaction as the booking. A relay then publishes it to Kafka, so the booking and its event cannot disagree. |
+| **Outbox** | A row that is written in the same transaction as the booking. A relay then publishes it to Kafka, so the booking and its event cannot disagree. See [Distributed Transactions](../../concepts/08-distributed-systems/distributed-transactions.md). |
 
 ## Requirements & estimation
 
@@ -76,7 +76,7 @@ The crux is not search or payment. Many buyers want the same seats at the same t
 | **`POST /booking/payment` takes raw payment details.** The card data enters your servers, so the whole system is in PCI scope. | The client sends the card to the **provider's hosted form** and receives a **token**. Your API takes only the token. The provider's webhook confirms the payment. | [API Security](../../concepts/04-apis/api-security.md) |
 | **Search lost its meaning.** The intro said "nearby", but the API is `city` + `description`, and no search store is drawn. | Put a **search index** (Elasticsearch) behind the Search Service. Feed it with CDC from the catalog DB. Index by city, movie name and location, and support a nearby query. The catalog is small (about 10K venues), so one index is enough. | [Full-Text Search](../../concepts/05-databases-and-storage/full-text-search.md) · [Databases — Fundamentals](../../concepts/05-databases-and-storage/databases-fundamentals.md) |
 | **The seat chart has no cache design.** `GET /shows/{id}` returns the chart, but a hot show gets thousands of polls each second. | Keep one **bitmap for each show** in Redis (a few hundred bytes). Update it from booking events. Clients poll every few seconds. Say that the chart is a hint and the database decides at reserve time. | [Caching](../../concepts/06-caching/caching.md) · [Real-Time Communication](../../concepts/04-apis/realtime-communication.md) |
-| **Unused and unclear boxes.** The Kafka box has no edges. A Bookings Cache and a replica have no role. There is no event for tickets or seat-map updates. | Wire Kafka through an **outbox** (booking events go to notification, seat map and analytics), or delete it. A reserve reads the seat state from the primary. | [Event-Driven Architecture](../../concepts/07-messaging-and-events/event-driven-architecture.md) |
+| **Unused and unclear boxes.** The Kafka box has no edges. A Bookings Cache and a replica have no role. There is no event for tickets or seat-map updates. | Wire Kafka through an **outbox** (booking events go to notification, seat map and analytics), or delete it. A reserve reads the seat state from the primary. | [Event-Driven Architecture](../../concepts/07-messaging-and-events/event-driven-architecture.md) · [Distributed Transactions](../../concepts/08-distributed-systems/distributed-transactions.md) |
 | **The failure modes and the late-payment case** are not in the transcript. | If a payment succeeds after the hold expired, confirm only if the hold is still valid. If not, refund. If a webhook is lost, reconcile by polling the provider. If the reaper is down, a reserve still treats an expired hold as free, so correctness does not depend on the reaper. | [Resilience Patterns](../../concepts/09-reliability-and-operations/resilience-patterns.md) |
 | **The transcript has no monitoring.** | See Logging, Monitoring & Alerts in the ideal design: seat-conflict rate, hold age, unreconciled payments, seat-map lag. | [Observability](../../concepts/09-reliability-and-operations/observability.md) |
 | **Small API gaps.** `PUT /venue` has no id. `GET /venue/{id}` is under the admin list. `user_id` in a header is not authentication. | Use `PUT /v1/admin/venues/{id}`. Take the user from the **authenticated token**, never from a client header. | [API Design](../../concepts/04-apis/api-design.md) |
@@ -98,13 +98,16 @@ The crux is not search or payment. Many buyers want the same seats at the same t
 
 **The crux:** One seat must sell to one buyer, even when thousands of buyers want the same show at once. The seat table decides it. Each seat has three states (`AVAILABLE`, `HELD`, `BOOKED`) and a hold expiry. One transaction claims all chosen seats or none. A waiting room limits how many buyers reach that table for a hot show.
 
-**Key API:** `POST /v1/bookings {show_id, seat_ids}` with an `Idempotency-Key` → `201` or `409 {unavailable_seat_ids}`. It claims the seats and starts the hold.
+### Functional & non-functional requirements (the ideal cut)
+
+- **Functional** — A user searches by city, name and **nearby**. A user reads a movie, its shows grouped by venue, and the seat chart of a show. A user **reserves** chosen seats (a hold of about 10 minutes), **pays**, and gets a ticket. A user **cancels** a booking or some seats before a cut-off and gets a refund. An admin manages venues, movies and shows. Out of scope: reviews, food orders, dynamic pricing.
+- **Non-functional** — Reservation is **CP**: no seat is sold twice, and a confirmed booking is never lost. Reads are **AP**: a seat chart can be a few seconds old. Reserve p99 under ~500 ms (an assumption). A hold expires after about 10 minutes. A hot show does not slow the other shows.
 
 ### Ideal estimation
 
 | Number | Value | Decision it forces |
 |---|---|---|
-| Bookings (build up from supply) | 10K venues × 10 shows × 100 seats × 70% occupied ÷ 3 seats per booking = 7M seats ÷ 3 ≈ **2.3M bookings/day** → `÷ 10^5` ≈ **23/s average, ~50/s peak**. A sale peak is higher: evening and weekends could reach 5× | The system average is small. One prima| **Hot show** | ~300 seats, ~30K buyers in the first minute (assumption) ≈ **500 reserve attempts/s on one show**. This is 10× the whole system's peak of ~50/s | **This sets the design.** Use a waiting room, a conditional update on the seat rows, and a cached seat map |
+| Bookings (build up from supply) | 10K venues × 10 shows × 100 seats × 70% occupied ÷ 3 seats per booking = 7M seats ÷ 3 ≈ **2.3M bookings/day** → `÷ 10^5` ≈ **23/s average, ~50/s peak**. A sale peak is higher: evening and weekends could reach 5× | The system average is small. One primary database is enough |
 | Reads | 100:1 → **~2.5K/s average, ~5K/s peak** | Cache the catalog and the seat map. Reads never touch the booking primary |
 | **Hot show** | ~300 seats (a large screen), ~30K buyers in the first minute (assumption) ≈ **500 reserve attempts/s on one show**. This is 10× the whole system's peak of ~50/s | **This sets the design.** Use a waiting room, a conditional update on the seat rows, and a cached seat map |
 | Seat-chart polls | 30K users polling every 3 s = **10K reads/s** on one show | Serve a ~100 B bitmap from Redis. Never read `show_seat` from the database for the chart |
@@ -114,10 +117,40 @@ The crux is not search or payment. Many buyers want the same seats at the same t
 | Payments | 23–50/s. Provider time ~2 s (assumption) → ~50–100 in flight | The payment call is asynchronous. A webhook confirms it |
 | Catalog and search | ~10K venues, ~100K shows/day; index under 1 GB | One Elasticsearch index. Search is not a scale problem |
 
-### Functional & non-functional requirements (the ideal cut)
+### Database schema and key API
 
-- **Functional** — A user searches by city, name and **nearby**. A user reads a movie, its shows grouped by venue, and the seat chart of a show. A user **reserves** chosen seats (a hold of about 10 minutes), **pays**, and gets a ticket. A user **cancels** a booking or some seats before a cut-off and gets a refund. An admin manages venues, screens, movies and shows. Out of scope: reviews, food orders, dynamic pricing.
-- **Non-functional** — Reservation is **CP**: no seat is sold twice, and a confirmed booking is never lost. Reads are **AP**: a seat chart can be a few seconds old. Reserve p99 under ~500 ms (an assumption). A hold expires after about 10 minutes. A hot show does not slow the other shows.
+The tables run from data that changes rarely (the catalog) to data that changes on every sale (seats, bookings, payments).
+
+| Table / key | Fields | Note |
+|---|---|---|
+| `venue` | `id`, `name`, `address`, `description` | Catalog data. Changes rarely |
+| `venue_seat` | `id`, `venue_id`, `name` (for example `P12`) | The seat layout of a venue. Changes rarely. It is copied into `show_seat` when a show is created |
+| `movie` | `id`, `name`, `description`, `director_name`, `actors`, `rating`, `duration` | Catalog data. Changes rarely |
+| `show` | `id`, `name`, `venue_id`, `movie_id`, `start_time`, `end_time`, `status` | Catalog data. Changes when an admin schedules a show |
+| `show_seat` | `show_id`, `seat_id` (PK together), `seat_name` (for example `P12`), `status` (`AVAILABLE`, `HELD`, `BOOKED`), `hold_booking_id`, `hold_expires_at`, `price` | **Crux table #1.** The conditional update is the claim. Index `(status, hold_expires_at)` for the reaper. Partition by show date |
+| `user` | `id`, `name`, `email`, `phone_number` | Account data |
+| `booking` | `id`, `user_id`, `show_id`, `status` (`PENDING`, `CONFIRMED`, `CANCELLED`, `EXPIRED`), `amount`, `expires_at`, `idempotency_key` (unique), `payment_id`, `created_at` | **Crux table #2.** Written in the same transaction as the claim |
+| `booking_seat` | `booking_id`, `seat_id` (PK together), `show_id`, `attendee_name`, `status` | Allows a partial cancel |
+| `payment` | `id`, `booking_id` (unique), `provider_ref`, `status`, `amount`, `provider_event_ids` | The webhook dedupe key |
+| `outbox` | `id`, `event`, `payload`, `published_at` | Same transaction as the booking |
+| `seatmap:{show_id}` (Redis) | A bitmap of 2 bits for each seat | A hint for the seat chart. Rebuilt from `show_seat` |
+| `waitroom:{show_id}` (Redis sorted set) | member = `user_id`, score = arrival time | Admission queue for hot shows |
+
+**Key API — Reserve seats:** `POST /v1/bookings {show_id, seat_ids}` with an `Idempotency-Key` → `201` or `409 {unavailable_seat_ids}`. It claims the seats and starts the hold.
+
+**All endpoints**
+
+| API name | Endpoint | What it does |
+|---|---|---|
+| Search | `GET /v1/search?city&q&lat&lng&date` | Finds movies and shows by city, name and location |
+| Movie details | `GET /v1/movies/{id}` | Returns one movie |
+| Shows of a movie | `GET /v1/movies/{id}/shows?city&date` | Lists the shows, grouped by venue |
+| Seat chart | `GET /v1/shows/{id}/seats` → `{seats, version}` | Returns the seat map of a show |
+| **Reserve seats** | `POST /v1/bookings` (`Idempotency-Key`) → `201` / `409 {unavailable_seat_ids}` | Claims the seats and starts the hold |
+| Pay | `POST /v1/bookings/{id}/pay {payment_token}` → `202` | Charges the card token |
+| Booking status | `GET /v1/bookings/{id}` | Returns the state of a booking |
+| Cancel | `POST /v1/bookings/{id}/cancel {seat_ids?}` → `200 {refund}` | Cancels all seats or some seats, and starts a refund |
+| Admin venues | `POST /v1/admin/venues`, `PUT` and `DELETE /v1/admin/venues/{id}` | Creates, changes and removes a venue. Shows and movies use the same pattern |
 
 ### Ideal architecture
 
@@ -231,22 +264,6 @@ UPDATE show_seat SET status = 'BOOKED'
 | Two Booking Service instances run at once | The guard is in the database row, not in the service memory. Any number of instances is safe. |
 
 **Isolation level:** `READ COMMITTED` is enough here. The `WHERE` clause is the check. The row lock makes the check and the write one step. The code does not read first and write later, so there is no "check-then-act" gap. The code does not need `SERIALIZABLE`.
-
-### Database schema
-
-| Table / key | Fields | Note |
-|---|---|---|
-| `show_seat` | `show_id`, `seat_id` (PK together), `status` (`AVAILABLE`, `HELD`, `BOOKED`), `hold_booking_id`, `hold_expires_at`, `price` | **Crux table #1.** The conditional update is the claim. Index `(status, hold_expires_at)` for the reaper. Partition by show date |
-| `booking` | `id`, `user_id`, `show_id`, `status` (`PENDING`, `CONFIRMED`, `CANCELLED`, `EXPIRED`), `amount`, `expires_at`, `idempotency_key` (unique), `payment_id`, `created_at` | **Crux table #2.** Written in the same transaction as the claim |
-| `booking_seat` | `booking_id`, `seat_id` (PK together), `show_id`, `attendee_name`, `status` | Allows a partial cancel |
-| `payment` | `id`, `booking_id` (unique), `provider_ref`, `status`, `amount`, `provider_event_ids` | The webhook dedupe key |
-| `outbox` | `id`, `event`, `payload`, `published_at` | Same transaction as the booking |
-| `venue`, `screen`, `screen_seat`, `movie`, `show` | `show`: `id`, `movie_id`, `screen_id`, `venue_id`, `start_time`, `end_time`, `status` | Catalog data. `screen_seat` is the layout that is copied into `show_seat` when a show is created |
-| `user` | `id`, `name`, `email`, `phone` | Account data |
-| `seatmap:{show_id}` (Redis) | A bitmap of 2 bits for each seat | A hint for the seat chart. Rebuilt from `show_seat` |
-| `waitroom:{show_id}` (Redis sorted set) | member = `user_id`, score = arrival time | Admission queue for hot shows |
-
-**Key API**: `GET /v1/search?city&q&lat&lng&date` · `GET /v1/movies/{id}` · `GET /v1/movies/{id}/shows?city&date` (grouped by venue) · `GET /v1/shows/{id}/seats` → `{seats, version}` · `POST /v1/bookings` (`Idempotency-Key`) → `201` / `409 {unavailable_seat_ids}` · `POST /v1/bookings/{id}/pay {payment_token}` → `202` · `GET /v1/bookings/{id}` · `POST /v1/bookings/{id}/cancel {seat_ids?}` → `200 {refund}` · Admin: `POST /v1/admin/venues`, `PUT /v1/admin/venues/{id}`, `DELETE /v1/admin/venues/{id}`, and the same for shows and movies.
 
 ### Storage choices — which engine for which store
 

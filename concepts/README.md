@@ -9,7 +9,7 @@ Each concept is distilled from *System Design Interview – An Insider's Guide* 
 
 Track your overall concepts: **31 / 56 completed (55%)** *(read + revised)*
 
-- **Written:** 47 / 56 — **84%** *(9 in backlog — the `*(todo)*` rows)*
+- **Written:** 48 / 56 — **86%** *(8 in backlog — the `*(todo)*` rows)*
 - **Read:** 31 / 56 — **55%**
 - **Revised:** 3 / 56 — **5%**
 
@@ -69,7 +69,7 @@ Topic sections (numbered folders); read top-to-bottom. **Read** / **Revised**: t
 | | [Concurrency Control — locks / CAS / atomic update / single-writer](./08-distributed-systems/concurrency-control.md) |  ☐   | ☐ | —             |
 | | [Write-Ahead Log & Durability-First Ingestion](./08-distributed-systems/write-ahead-log-and-durable-ingestion.md) |  ☐   | ☐ | —             |
 | | Consensus & Leader Election — Raft / Paxos *(todo)* |  ☐   | ☐ | —             |
-| | Distributed Transactions — 2PC / Saga / CDC *(todo)* |  ☐   | ☐ | —             |
+| | [Distributed Transactions — 2PC / Saga / Outbox / CDC](./08-distributed-systems/distributed-transactions.md) |  ☐   | ☐ | —             |
 | | Batch vs Stream Processing *(todo)* |  ☐   | ☐ | —             |
 | **09 · Reliability & Operations** | [Resilience Patterns — retries, circuit breaker](./09-reliability-and-operations/resilience-patterns.md) |  ✅   | ☐ | 2026-08-18    |
 | | [Observability — logs, metrics, tracing, SLO](./09-reliability-and-operations/observability.md) |  ✅   | ☐ | 2026-08-18    |
