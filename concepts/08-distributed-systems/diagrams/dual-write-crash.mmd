@@ -1,0 +1,12 @@
+%%{init: {"sequence": {"actorMargin": 170, "width": 190}}}%%
+sequenceDiagram
+  autonumber
+  participant S as Booking service
+  participant DB as Database
+  participant K as Kafka
+
+  S->>DB: BEGIN, UPDATE seat to BOOKED, COMMIT
+  DB-->>S: committed
+  Note over S: Crash here, before the publish
+  S--xK: publish booking.confirmed never sent
+  Note over S,K: The database says BOOKED. No event exists.<br/>The seat map and the ticket email never update.

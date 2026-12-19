@@ -1,0 +1,21 @@
+%%{init: {"sequence": {"actorMargin": 220, "width": 200}}}%%
+sequenceDiagram
+  autonumber
+  participant C as Coordinator
+  participant A as Participant A
+  participant B as Participant B
+
+  C->>A: prepare
+  C->>B: prepare
+  A-->>C: vote YES, rows locked
+  B-->>C: vote YES, rows locked
+  Note over C,A: Coordinator crashes<br/>before it sends commit
+  rect rgb(255, 235, 238)
+    Note over C,B: Both participants hold their locks and wait.<br/>They cannot commit, because the decision may be rollback.<br/>They cannot roll back, because the decision may be commit
+    Note over C,B: Every other transaction that needs those rows waits
+  end
+  Note over C,A: Coordinator restarts<br/>and reads its log
+  C->>A: commit
+  C->>B: commit
+  A-->>C: ack, locks released
+  B-->>C: ack, locks released

@@ -1,0 +1,29 @@
+%%{init: {"sequence": {"actorMargin": 10, "width": 100}}}%%
+sequenceDiagram
+  autonumber
+  participant S as Booking service
+  participant DB as Database
+  participant R as Relay
+  participant K as Kafka
+  participant C as Consumer
+
+  rect rgb(227, 242, 253)
+    Note over S,DB: One local transaction.<br/>Both writes commit together
+    S->>DB: BEGIN
+    S->>DB: UPDATE show_seat to BOOKED
+    S->>DB: INSERT outbox row
+    S->>DB: COMMIT
+  end
+
+  rect rgb(232, 245, 233)
+    Note over R,K: Relay loop, every 100 ms
+    R->>DB: SELECT unpublished, SKIP LOCKED
+    DB-->>R: outbox rows
+    R->>K: publish, key is booking_id
+    K-->>R: ack
+    R->>DB: UPDATE published_at
+  end
+
+  Note over R,K: Crash after publish, before update:<br/>the relay publishes the row again
+  K->>C: deliver event, at least once
+  Note over K,C: Consumer inserts the event id into an inbox<br/>table with a unique index.<br/>A duplicate fails and is skipped

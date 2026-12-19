@@ -1,0 +1,27 @@
+%%{init: {"sequence": {"actorMargin": 105, "width": 170}}}%%
+sequenceDiagram
+  autonumber
+  participant O as Saga orchestrator
+  participant F as Flight service
+  participant H as Hotel service
+  participant P as Payment service
+
+  rect rgb(232, 245, 233)
+    Note over O,P: Forward steps, each one is a local transaction
+    O->>F: reserve flight
+    F-->>O: flight reserved
+    O->>H: reserve hotel
+    H-->>O: hotel reserved
+    O->>P: charge card
+    P--xO: charge failed
+  end
+
+  rect rgb(255, 235, 238)
+    Note over O,P: Compensations, in reverse order, each one idempotent
+    O->>H: cancel hotel
+    H-->>O: hotel cancelled
+    O->>F: cancel flight
+    F-->>O: flight cancelled
+  end
+
+  Note over O,P: Saga ends as FAILED.<br/>The orchestrator stored its state after every step, so it can resume after a crash

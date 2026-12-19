@@ -1,0 +1,21 @@
+%%{init: {"sequence": {"actorMargin": 105, "width": 170}}}%%
+sequenceDiagram
+  autonumber
+  participant O as Order service
+  participant F as Flight service
+  participant H as Hotel service
+  participant P as Payment service
+
+  rect rgb(232, 245, 233)
+    Note over O,P: Forward events. No orchestrator, each service reacts to the previous event
+    O->>F: OrderCreated
+    F->>H: FlightReserved
+    H->>P: HotelReserved
+  end
+
+  rect rgb(255, 235, 238)
+    Note over O,P: Failure events. Each service compensates and tells the one before it
+    P--xH: PaymentFailed
+    H->>F: HotelCancelled
+    F->>O: FlightCancelled
+  end

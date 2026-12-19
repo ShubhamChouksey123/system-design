@@ -1,0 +1,24 @@
+%%{init: {"sequence": {"actorMargin": 220, "width": 200}}}%%
+sequenceDiagram
+  autonumber
+  participant C as Coordinator
+  participant A as Participant A
+  participant B as Participant B
+
+  rect rgb(227, 242, 253)
+    Note over C,B: Phase 1, prepare
+    C->>A: prepare, can you commit?
+    C->>B: prepare, can you commit?
+    Note over C,B: Each participant locks its rows<br/>and writes a prepared record to its log
+    A-->>C: vote YES
+    B-->>C: vote YES
+  end
+
+  rect rgb(232, 245, 233)
+    Note over C,B: Phase 2, commit.<br/>If any vote were NO, the coordinator would send rollback to all
+    Note over C,A: Coordinator writes the<br/>commit decision to its log
+    C->>A: commit
+    C->>B: commit
+    A-->>C: ack, locks released
+    B-->>C: ack, locks released
+  end

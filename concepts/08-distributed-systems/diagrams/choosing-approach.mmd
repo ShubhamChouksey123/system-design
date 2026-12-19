@@ -1,0 +1,25 @@
+%%{init: {"flowchart": {"nodeSpacing": 230, "rankSpacing": 50}}}%%
+flowchart TD
+  Q1(["All writes in one database?"])
+  Q2(["Second write is a broker publish?"])
+  Q3(["Parties external or without XA?"])
+  Q4(["Need strong consistency?"])
+
+  A1["Local transaction<br/>one COMMIT"]
+  A2["Outbox + relay<br/>CDC at high volume"]
+  A3["Saga<br/>orchestrate if more than 3 steps"]
+  A4["2PC<br/>accept the blocking"]
+
+  Q1 -->|"yes"| A1
+  Q1 -->|"no"| Q2
+  Q2 -->|"yes"| A2
+  Q2 -->|"no, several services"| Q3
+  Q3 -->|"yes"| A3
+  Q3 -->|"no"| Q4
+  Q4 -->|"yes"| A4
+  Q4 -->|"no"| A3
+
+  classDef q fill:#fff3e0,stroke:#ef6c00
+  classDef a fill:#e8f5e9,stroke:#2e7d32
+  class Q1,Q2,Q3,Q4 q
+  class A1,A2,A3,A4 a

@@ -1,0 +1,22 @@
+%%{init: {"sequence": {"actorMargin": 20, "width": 120}}}%%
+sequenceDiagram
+  autonumber
+  participant S as Service
+  participant DB as Database
+  participant D as Debezium
+  participant K as Kafka
+  participant C as Consumers
+
+  rect rgb(227, 242, 253)
+    S->>DB: one transaction: data + outbox row
+    Note over DB: Commit goes to the log,<br/>Postgres WAL or MySQL binlog
+  end
+
+  rect rgb(232, 245, 233)
+    D->>DB: tail the log, no polling query
+    DB-->>D: committed outbox row, in commit order
+    D->>K: publish, key is business id
+    K->>C: deliver, at least once
+  end
+
+  Note over K,C: Each consumer dedupes<br/>with an inbox table

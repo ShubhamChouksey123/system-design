@@ -11,7 +11,7 @@ Track your overall concepts: **31 / 56 completed (55%)** *(read + revised)*
 
 - **Written:** 48 / 56 — **86%** *(8 in backlog — the `*(todo)*` rows)*
 - **Read:** 31 / 56 — **55%**
-- **Revised:** 3 / 56 — **5%**
+- **Revised:** 4 / 56 — **7%**
 
 > Tick `☐ → ✅` in the table as you go; run `scripts/progress.sh` to refresh these counts.
 
@@ -27,7 +27,7 @@ Topic sections (numbered folders); read top-to-bottom. **Read** / **Revised**: t
 | **02 · Foundations** | [Basics — Cloud, API, Scalability](./02-foundations/basics.md) |  ☐   | ☐ | —             |
 | | [Non-Functional Requirements — the "-ilities"](./02-foundations/non-functional-requirements.md) |  ✅   | ✅ | 2026-09-20    |
 | | [Monolithic vs Microservices](./02-foundations/monolithic-vs-microservices.md) |  ✅   | ☐ | —             |
-| **03 · Networking & Delivery** | [Load Balancing, Consistent Hashing & API Gateway vs LB](./03-networking-and-delivery/load-balancing-and-consistent-hashing.md) |  ✅   | ☐ | 2026-08-17    |
+| **03 · Networking & Delivery** | [Load Balancing, Consistent Hashing & API Gateway vs LB](./03-networking-and-delivery/load-balancing-and-consistent-hashing.md) |  ✅   | ✅ | 2026-08-17    |
 | | [Content Delivery Network (CDN)](./03-networking-and-delivery/cdn.md) |  ☐   | ☐ | —             |
 | | DNS & Networking *(todo)* |  ☐   | ☐ | —             |
 | | [API Gateway & Reverse Proxy](./03-networking-and-delivery/api-gateway-and-reverse-proxy.md) |  ☐   | ☐ | —             |
@@ -69,7 +69,7 @@ Topic sections (numbered folders); read top-to-bottom. **Read** / **Revised**: t
 | | [Concurrency Control — locks / CAS / atomic update / single-writer](./08-distributed-systems/concurrency-control.md) |  ☐   | ☐ | —             |
 | | [Write-Ahead Log & Durability-First Ingestion](./08-distributed-systems/write-ahead-log-and-durable-ingestion.md) |  ☐   | ☐ | —             |
 | | Consensus & Leader Election — Raft / Paxos *(todo)* |  ☐   | ☐ | —             |
-| | [Distributed Transactions — 2PC / Saga / Outbox / CDC](./08-distributed-systems/distributed-transactions.md) |  ☐   | ☐ | —             |
+| | [Distributed Transactions — 2PC / Saga / Outbox / CDC](./08-distributed-systems/distributed-transactions.md) |  ✅   | ☐ | —             |
 | | Batch vs Stream Processing *(todo)* |  ☐   | ☐ | —             |
 | **09 · Reliability & Operations** | [Resilience Patterns — retries, circuit breaker](./09-reliability-and-operations/resilience-patterns.md) |  ✅   | ☐ | 2026-08-18    |
 | | [Observability — logs, metrics, tracing, SLO](./09-reliability-and-operations/observability.md) |  ✅   | ☐ | 2026-08-18    |
