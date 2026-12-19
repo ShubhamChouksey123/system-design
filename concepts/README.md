@@ -27,7 +27,7 @@ Topic sections (numbered folders); read top-to-bottom. **Read** / **Revised**: t
 | **02 · Foundations** | [Basics — Cloud, API, Scalability](./02-foundations/basics.md) |  ☐   | ☐ | —             |
 | | [Non-Functional Requirements — the "-ilities"](./02-foundations/non-functional-requirements.md) |  ✅   | ✅ | 2026-09-20    |
 | | [Monolithic vs Microservices](./02-foundations/monolithic-vs-microservices.md) |  ✅   | ☐ | —             |
-| **03 · Networking & Delivery** | [Load Balancing & Consistent Hashing](./03-networking-and-delivery/load-balancing-and-consistent-hashing.md) |  ✅   | ☐ | 2026-08-17    |
+| **03 · Networking & Delivery** | [Load Balancing, Consistent Hashing & API Gateway vs LB](./03-networking-and-delivery/load-balancing-and-consistent-hashing.md) |  ✅   | ☐ | 2026-08-17    |
 | | [Content Delivery Network (CDN)](./03-networking-and-delivery/cdn.md) |  ☐   | ☐ | —             |
 | | DNS & Networking *(todo)* |  ☐   | ☐ | —             |
 | | [API Gateway & Reverse Proxy](./03-networking-and-delivery/api-gateway-and-reverse-proxy.md) |  ☐   | ☐ | —             |

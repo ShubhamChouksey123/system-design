@@ -30,6 +30,9 @@ practice/            mock-interview log & prep playbook
   re-solve-checklist.md checklist for a deliberate re-attempt of an already-scored problem
   NN-session/        one folder per mock (README.md = analyzed write-up + diagram; script.md = raw transcript)
 docs/                book PDF (gitignored) + TODO.md (backlog)
+  company-specific/  per-company prep notes (atlassian/ rapid-fire answers, crowdstrike/ gap checklist) — not part of concepts/ or practice/ indexes
+  new-relic/         LOCAL-ONLY reference with real internal service names — gitignored; never commit/publish it or its diagrams/;
+                     public practice sessions must use generic names only
 scripts/progress.sh  recomputes concepts/README.md's "📊 Progress Tracking" block from the concept table itself (`--check` previews without editing)
 .claude/skills/excalidraw-diagram/   diagram-rendering skill (render via uv; GUIDELINES §8)
 mkdocs.yml           MkDocs Material site config (see "Docs site" below)

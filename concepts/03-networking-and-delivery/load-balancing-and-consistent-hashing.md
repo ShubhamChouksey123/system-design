@@ -87,6 +87,30 @@ Complementary: the LB spreads traffic across the stateless tier; consistent hash
 
 ---
 
+## Part C — API Gateway vs Load Balancer
+
+An **API gateway** is the single front door for an API: it routes each call to the right **service** and applies cross-cutting policy once (auth, rate limiting, transformation, aggregation). Full detail: [API Gateway & Reverse Proxy](./api-gateway-and-reverse-proxy.md).
+
+| | **Load balancer** | **API gateway** |
+|---|---|---|
+| Question it answers | *Which copy* of this service takes the request? | *Which service* is this call for, and *may it proceed*? |
+| Routes across | Identical instances of **one** service | **Different** services (`/orders`, `/users`, `/v2/...`) |
+| Layer | L4 (TCP/UDP) or L7 | L7 only — understands HTTP, paths, headers, tokens |
+| Understands the API? | No (L4) / minimally (L7 path rules) | Yes — per-API and per-client policy |
+| Auth, rate limit, quotas | ✗ (at most basic) | ✅ core feature |
+| Request shaping | ✗ | ✅ transform, protocol translation (REST ↔ gRPC), aggregate responses |
+| Health-aware | ✅ core feature | ✅ (but delegates to the LB/service discovery) |
+| Failure domain | Stateless, simple, very fast | Heavier logic and plugins — a bigger SPOF if misused |
+| Examples | AWS ALB/NLB, HAProxy, NGINX | Kong, Apigee, AWS API Gateway, Envoy-based gateways |
+
+**They stack, not compete:** `Client → LB → API gateway (×N) → LB / service discovery → service instances`. The first LB spreads traffic over the gateway fleet (the gateway itself must be redundant); the gateway picks the service; a second LB or service registry picks the instance.
+
+**Rule of thumb:** a monolith or one service needs only an LB. Many services or many client types need a gateway as well. One product (NGINX, Envoy) can play both roles, but the *responsibilities* stay separate.
+
+> **Interview line:** "The load balancer distributes requests across identical servers for availability. The API gateway sits in front of many different services and owns routing, auth, rate limiting and aggregation. I put an LB in front of the gateway so it is not a single point of failure."
+
+---
+
 ## One-Paragraph Summary
 
-A **load balancer** fronts a server pool and spreads **requests** across it (round robin, least connections, IP hash…), drops unhealthy servers via health checks, and must itself be redundant — making horizontal scaling and HA work, *if* servers are **stateless** (session in a shared store, not sticky sessions). **Consistent hashing** distributes **data/keys** across stateful nodes: naive `hash(key) % N` remaps nearly all keys when `N` changes (cache-miss storm), while a **hash ring** (key → next server clockwise) moves only ~`K/N` keys on resize, with **virtual nodes** for balance. LB distributes requests; consistent hashing distributes data.
+A **load balancer** fronts a server pool and spreads **requests** across it (round robin, least connections, IP hash…), drops unhealthy servers via health checks, and must itself be redundant — making horizontal scaling and HA work, *if* servers are **stateless** (session in a shared store, not sticky sessions). **Consistent hashing** distributes **data/keys** across stateful nodes: naive `hash(key) % N` remaps nearly all keys when `N` changes (cache-miss storm), while a **hash ring** (key → next server clockwise) moves only ~`K/N` keys on resize, with **virtual nodes** for balance. LB distributes requests; consistent hashing distributes data. An **API gateway** is different again: it routes to *different services* and enforces auth, rate limits and aggregation at L7, and it is typically fronted by an LB (`LB → gateway → LB → service`).
