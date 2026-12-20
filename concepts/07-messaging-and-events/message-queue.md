@@ -47,11 +47,11 @@ Rule of thumb: pick a **queue** for "do this job once", and a **stream** for "re
 
 ## 4. Delivery guarantees (know the trade-off)
 
-| Guarantee | Meaning | Cost |
-|---|---|---|
-| **At-most-once** | May drop, never duplicates | simplest, lossy |
-| **At-least-once** | Never drops, **may duplicate** | needs **idempotent** consumers |
-| **Exactly-once** | No loss, no duplicates | hardest / most expensive |
+| Guarantee | Meaning | Cost | Real-world examples |
+|---|---|---|---|
+| **At-most-once** | May drop, never duplicates | simplest, lossy | **Redis Pub/Sub** (a subscriber that is offline misses the message), **UDP** metrics such as StatsD, **Kafka** with `acks=0` or a consumer that commits the offset *before* processing |
+| **At-least-once** | Never drops, **may duplicate** | needs **idempotent** consumers | **AWS SQS** standard queues, **RabbitMQ** with manual acks, **Kafka** default (commit the offset *after* processing), **Google Pub/Sub** |
+| **Exactly-once** | No loss, no duplicates | hardest / most expensive | **Kafka** idempotent producer + transactions (inside Kafka only), **AWS SQS FIFO** (dedup within a 5-minute window), **Apache Flink** checkpoints. Across an outside system it is still at-least-once + an idempotent write |
 
 Most systems choose **at-least-once** and make consumers **idempotent** (processing the same message twice has no extra effect) — the practical middle ground.
 
