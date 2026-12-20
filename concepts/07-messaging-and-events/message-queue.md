@@ -30,6 +30,21 @@ Without a queue, service A calls service B **synchronously** and blocks until B 
 | **Point-to-point (queue)** | 1 producer → 1 consumer | **exactly one** consumer in the group | task/work queues |
 | **Publish–subscribe (topic)** | 1 producer → N subscribers | **every** subscriber | event broadcast, fan-out |
 
+**Queue vs stream (log).** Two storage models sit behind these delivery models. A **queue** (RabbitMQ, AWS SQS) hands each message to a consumer and **deletes** it after the ack. A **stream** (Apache Kafka, AWS Kinesis) is an append-only **log**. It **retains** messages, and each consumer tracks its own **offset**.
+
+| | **Queue** (RabbitMQ, SQS) | **Stream / log** (Kafka, Kinesis) |
+|---|---|---|
+| After consume | Message is **deleted** | Message **stays** until retention ends |
+| Replay | No (use a DLQ for failures) | **Yes**: reset the offset |
+| Many independent readers | Needs a copy of the queue for each reader | **Free**: each group has its own offset |
+| Ordering | Best effort, or FIFO queues | **Per partition** |
+| Throughput | Thousands to tens of thousands per second | **Millions per second** |
+| Per-message features | Routing, priorities, delay, per-message ack | Few: offsets only |
+| Slow consumer | Queue depth grows | **Consumer lag** grows. No data loss inside retention |
+| Pick it for | Task queues, work distribution, request/reply | Event streaming, fan-out to many consumers, replay, event sourcing |
+
+Rule of thumb: pick a **queue** for "do this job once", and a **stream** for "record what happened, and let many readers use it". See [Apache Kafka](./apache-kafka.md).
+
 ## 4. Delivery guarantees (know the trade-off)
 
 | Guarantee | Meaning | Cost |

@@ -7,10 +7,10 @@ Each concept is distilled from *System Design Interview – An Insider's Guide* 
 
 ## 📊 Progress Tracking
 
-Track your overall concepts: **31 / 56 completed (55%)** *(read + revised)*
+Track your overall concepts: **33 / 56 completed (59%)** *(read + revised)*
 
 - **Written:** 48 / 56 — **86%** *(8 in backlog — the `*(todo)*` rows)*
-- **Read:** 31 / 56 — **55%**
+- **Read:** 33 / 56 — **59%**
 - **Revised:** 4 / 56 — **7%**
 
 > Tick `☐ → ✅` in the table as you go; run `scripts/progress.sh` to refresh these counts.
@@ -60,7 +60,7 @@ Topic sections (numbered folders); read top-to-bottom. **Read** / **Revised**: t
 | | [Distributed Caching — Redis & Memcached](./06-caching/redis-and-memcached.md) |  ☐   | ☐ | —             |
 | | ↳ [Redis Sorted Sets (ZSET)](./06-caching/redis-sorted-sets.md) |  ☐   | ☐ | —             |
 | | ↳ [Redis Pub/Sub](./06-caching/redis-pub-sub.md) |  ☐   | ☐ | —             |
-| **07 · Messaging & Events** | [Message Queue](./07-messaging-and-events/message-queue.md) |  ☐   | ☐ | —             |
+| **07 · Messaging & Events** | [Message Queue](./07-messaging-and-events/message-queue.md) |  ✅   | ☐ | —             |
 | | [Apache Kafka](./07-messaging-and-events/apache-kafka.md) |  ✅   | ✅ | 2026-11-06    |
 | | [Event-Driven Architecture](./07-messaging-and-events/event-driven-architecture.md) |  ☐   | ☐ | —             |
 | | [Low-Latency Messaging — UDP multicast / Aeron / ring buffers](./07-messaging-and-events/low-latency-messaging.md) |  ☐   | ☐ | —             |
