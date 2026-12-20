@@ -1,0 +1,37 @@
+flowchart TB
+  subgraph ACCEPT["Accept and store"]
+    direction LR
+    WEB["Web, mobile and IMAP clients"]
+    GW["API Gateway<br/>auth, rate limit, IMAP proxy"]
+    MAILAPI["Mail API service"]
+    MBOX[("Mailbox DB<br/>wide-column, partition by user + month<br/>Sent copy and outbox rows")]
+  end
+  subgraph DELIVER["Queue and deliver"]
+    direction LR
+    RELAY["Outbox relay"]
+    OUTQ[["Kafka: outgoing"]]
+    OUTSMTP["Outgoing SMTP workers<br/>DKIM sign, MX lookup, retry with backoff"]
+  end
+  OBJ[("Object store<br/>attachments")]
+  EXT["External mail servers"]
+  INQ[["Kafka: incoming<br/>receive flow starts here"]]
+
+  WEB -->|"S0. upload attachment by pre-signed URL, HTTPS"| OBJ
+  WEB -->|"S1. POST send message with Idempotency-Key, HTTPS"| GW
+  GW -->|"S2. forward, HTTP"| MAILAPI
+  MAILAPI -->|"S3. one batch: Sent copy + outbox row, CQL"| MBOX
+  MBOX -->|"S4. relay reads the outbox row, CQL"| RELAY
+  RELAY -->|"S5. publish, acks all, TCP"| OUTQ
+  OUTQ -->|"S6. consume, TCP"| OUTSMTP
+  OUTSMTP -->|"S7. external recipient: SMTP over TLS"| EXT
+  OUTSMTP -->|"S8. local recipient: publish to incoming, TCP"| INQ
+  OUTSMTP -->|"S9. after the last retry: bounce into sender INBOX, CQL"| MBOX
+
+  linkStyle 0,1,2,3,4,5,6,7,8,9 stroke:#1565c0,stroke-width:2px
+
+  classDef client fill:#e3f2fd,stroke:#1565c0
+  classDef svc fill:#e8f5e9,stroke:#2e7d32
+  classDef store fill:#fff3e0,stroke:#ef6c00
+  class WEB,EXT client
+  class GW,MAILAPI,RELAY,OUTSMTP svc
+  class MBOX,OBJ store

@@ -99,7 +99,6 @@ Rows 1–7 and the last row follow the platform's list and its follow-up advice.
 | **Consistent hashing for a heavy user.** It spreads users across shards, not one user's data. The 15 GB cap answers the size, not the hot partition | Partition by `(user_id, month)`, so one heavy user spans many partitions over time. Keep the cap as a quota, not as the sharding plan | [Sharding & Partitioning](../../concepts/05-databases-and-storage/sharding-and-partitioning.md) |
 | **Requirements without limits.** No message size, attachment size, search latency or delivery time | Ask: maximum message size, search freshness, delivery time. Write them as non-functional numbers | [Non-Functional Requirements](../../concepts/02-foundations/non-functional-requirements.md) |
 | **The attachment link to the metadata** was not shown | Store the body and attachments in an object store by content hash. The mailbox row keeps a reference | [Object & Blob Storage](../../concepts/05-databases-and-storage/object-blob-storage.md) |
-| **Send throughput 10× low, receive missing.** `10^10 / 10^5 = 100K/s` for send and `400K/s` for receive. No peak, read rate or bandwidth. Nothing was decided from the storage numbers | Do the arithmetic once more and say the unit. Size send, receive, mailbox writes and reads, then attach a decision to each | [Estimation](../../concepts/01-envelope-estimation/back-of-the-envelope-estimation.md) |
 | **A data layer that contradicts itself, and no schema.** Writer, readers and promotion, then Cassandra or AWS DynamoDB. Debezium on a WAL. No partition key | Pick one engine for the mailbox (wide-column, partitioned by user and month) and use its vocabulary. Feed search from mailbox events, not from a WAL. Draw the schema and the crux table | [NoSQL Databases](../../concepts/05-databases-and-storage/nosql-databases.md) · [Distributed Transactions](../../concepts/08-distributed-systems/distributed-transactions.md) |
 | **Inbound mail through the API Gateway; no durable `250 OK`.** Outside servers use the MX record and SMTP, not a user token. The reply point was not named | A separate inbound SMTP gateway that checks SPF, DKIM and DMARC. Publish to a replicated log, wait for the ack, then reply `250 OK` | [Write-Ahead Log & Durable Ingestion](../../concepts/08-distributed-systems/write-ahead-log-and-durable-ingestion.md) · [API Gateway & Reverse Proxy](../../concepts/03-networking-and-delivery/api-gateway-and-reverse-proxy.md) |
 | **Breadth over depth.** Every agenda item got coverage, but the scaling and trade-off depth came at the end or on a prompt. In a follow-up, the platform said depth beats breadth in 60 minutes | Say the scaling point as you draw the box. At the outbound Kafka queue: "ordering is not needed for send, so round robin avoids a hot partition". At the cache: "lists need invalidation on a new email, bodies are immutable". Keep the API and monitoring to a few lines, and give the time to depth | [Answer Framework](../answer-framework.md) · [Interview Framework](../../concepts/00-framework/system-design-interview-framework.md) |
@@ -182,9 +181,19 @@ External servers use SMTP on the inbound gateway (port 25). Mail clients submit 
 
 ### Ideal architecture
 
-![Architecture diagram for the ideal distributed email service with three numbered flows. The send flow in blue: a web, mobile or IMAP client posts a send request through the API Gateway to the Mail API service in steps S1 and S2. The Mail API service writes the Sent copy and an outbox row in one batch to the Mailbox DB in step S3. An outbox relay reads the outbox row in step S4 and publishes it to a Kafka outgoing topic in step S5. Outgoing SMTP workers consume it in step S6, sign it with DKIM, look up the MX record and send over SMTP to external mail servers in step S7, or publish to the incoming topic for a local recipient in step S8. The receive flow in green: an external mail server connects over SMTP with TLS to the inbound SMTP gateway in step R1. The gateway checks SPF, DKIM and DMARC, publishes the raw message to the Kafka incoming topic with acks from all replicas, and only then replies 250 OK in step R2. A spam and virus filter consumes the message in steps R3 and R4. Delivery workers put the body and attachments in the object store in step R5, write the mailbox rows in one batch in step R6, and publish a mail delivered event to the Kafka mailbox events topic in step R7. A search indexer consumes the event and updates the per-user search index in steps R8 and R8b. A notification service consumes the event and sends it to the WebSocket gateway, which pushes it to the client in steps R9 to R9c. The read flow in orange: the client requests an inbox page through the API Gateway and the Mail API service in steps Q1 and Q2. The service reads the first page from Redis in step Q3, reads one partition of the Mailbox DB on a miss in step Q4, returns the body and attachments by pre-signed URL from the object store in step Q5, and sends search queries to the search index in step Q6.](./diagrams/ideal-design.png)
+**Send flow (S0–S9)**
 
-The blue edges are the send path (S1–S8). The green edges are the receive path (R1–R9c). The orange edges are the read path (Q1–Q6). Each number matches a step in the walkthrough below.
+![Send flow diagram for the ideal distributed email service. The client uploads an attachment straight to the object store by pre-signed URL in step S0. The client posts a send request through the API Gateway to the Mail API service in steps S1 and S2. The Mail API service writes the Sent copy and an outbox row in one batch to the Mailbox DB in step S3. An outbox relay reads the outbox row in step S4 and publishes it to a Kafka outgoing topic in step S5. Outgoing SMTP workers consume it in step S6, sign it with DKIM, look up the MX record and send over SMTP to external mail servers in step S7, or publish to the Kafka incoming topic for a local recipient in step S8. After the last retry, the worker writes a bounce message into the sender inbox in step S9.](./diagrams/ideal-design-send.png)
+
+**Receive flow (R1–R10)**
+
+![Receive flow diagram for the ideal distributed email service. An external mail server connects over SMTP with TLS to the inbound SMTP gateway in step R1. The gateway checks SPF, DKIM and DMARC, publishes the raw message to the Kafka incoming topic with acks from all replicas, and only then replies 250 OK in step R2. Mail for a local recipient from the send flow joins the same topic in step S8. A spam and virus filter consumes the message in steps R3 and R4. Delivery workers put the body and attachments in the object store in step R5, write the mailbox rows in one batch in step R6, and publish a mail delivered event to the Kafka mailbox events topic in step R7. A search indexer consumes the event and updates the per-user search index in steps R8 and R8b. A notification service consumes the event and sends it to the WebSocket gateway, which pushes it to the client in steps R9 to R9c. After repeated failures, a poison message goes to a Kafka dead-letter topic in step R10, and an alert fires on its depth.](./diagrams/ideal-design-receive.png)
+
+**Read flow (Q1–Q6)**
+
+![Read flow diagram for the ideal distributed email service. The client requests an inbox page through the API Gateway and the Mail API service in steps Q1 and Q2. The service reads the first page and the unread counter from Redis in step Q3. On a miss, it reads one partition of the Mailbox DB in step Q4. When the user opens a message, the service issues a pre-signed URL in step Q5, and the client downloads the body and attachments straight from the object store in step Q5b. The service sends search queries to the per-user search index in step Q6.](./diagrams/ideal-design-read.png)
+
+The blue edges are the send path (S0–S9). The green edges are the receive path (R1–R10). The orange edges are the read path (Q1–Q6). Each number matches a step in the walkthrough.
 
 | Layer | Component | Store |
 |---|---|---|
@@ -196,7 +205,7 @@ The blue edges are the send path (S1–S8). The green edges are the receive path
 
 ### Walkthrough — receive, read and send
 
-**Receive (R1–R9c)**
+**Receive (R1–R10)**
 
 | Step | Where | What happens |
 |:-:|---|---|
@@ -208,6 +217,7 @@ The blue edges are the send path (S1–S8). The green edges are the receive path
 | R7 | Delivery worker → Kafka `mailbox events` | It publishes `mail.delivered`. The worker commits its Kafka offset only after R6 and R7 succeed. |
 | R8, R8b | Search indexer | It consumes the event and indexes the subject, sender and body text into the user's search index. |
 | R9–R9c | Notification service → WebSocket gateway → client | It looks up which gateway host holds the user's connection and pushes a `new_mail` event. A user who is offline sees the mail on the next open. |
+| R10 | Delivery worker → Kafka dead-letter | A message that fails after N tries goes to the dead-letter topic. The worker commits the offset, so one poison message does not block the partition. An alert fires on the topic depth. |
 
 **Read (Q1–Q6)**
 
@@ -219,7 +229,7 @@ The blue edges are the send path (S1–S8). The green edges are the receive path
 | Q5 | Object store | When the user opens a message, the service returns a **pre-signed URL**. The client downloads the body and attachments straight from the object store, so the API hosts never carry the bytes. |
 | Q6 | Search index | The service sends the query to the user's search index and returns message ids and snippets. |
 
-**Send (S1–S8)**
+**Send (S0–S9)**
 
 | Step | Where | What happens |
 |:-:|---|---|
@@ -229,7 +239,7 @@ The blue edges are the send path (S1–S8). The green edges are the receive path
 | S4–S5 | Outbox relay → Kafka `outgoing` | The relay reads new outbox rows and publishes them. The outbox row means the Sent copy and the queued send commit together. |
 | S6–S7 | Outgoing SMTP worker → external server | The worker signs the message with DKIM, looks up the MX record for each recipient domain and sends over SMTP with TLS. On a temporary failure, it retries with backoff for up to several days. |
 | S8 | Outgoing SMTP worker → Kafka `incoming` | For a local recipient, it does not use SMTP. It publishes the message to `incoming`, and the receive path (R3 onward) runs. |
-| Bounce | Outgoing SMTP worker | After the final failure, it writes a delivery-status message into the sender's `INBOX`. |
+| S9 | Outgoing SMTP worker → Mailbox DB | After the final failure, it writes a delivery-status message (a bounce) into the sender's `INBOX`. |
 
 **What if it fails at this step?**
 

@@ -1,0 +1,25 @@
+flowchart TB
+  WEB["Web, mobile and IMAP clients"]
+  GW["API Gateway<br/>auth, rate limit, IMAP proxy"]
+  MAILAPI["Mail API service<br/>list, read, search"]
+  CACHE[("Redis<br/>inbox first page, unread counters")]
+  MBOX[("Mailbox DB<br/>wide-column, partition by user + month")]
+  OBJ[("Object store<br/>bodies and attachments")]
+  ES[("Search index<br/>per user")]
+
+  WEB -->|"Q1. GET inbox page, HTTPS"| GW
+  GW -->|"Q2. forward, HTTP"| MAILAPI
+  MAILAPI -->|"Q3. read first page, RESP"| CACHE
+  MAILAPI -->|"Q4. on a miss, read one partition, CQL"| MBOX
+  MAILAPI -->|"Q5. issue pre-signed URL, HTTPS"| OBJ
+  WEB -->|"Q5b. download body and attachment by URL, HTTPS"| OBJ
+  MAILAPI -->|"Q6. search query, HTTP"| ES
+
+  linkStyle 0,1,2,3,4,5,6 stroke:#ef6c00,stroke-width:2px
+
+  classDef client fill:#e3f2fd,stroke:#1565c0
+  classDef svc fill:#e8f5e9,stroke:#2e7d32
+  classDef store fill:#fff3e0,stroke:#ef6c00
+  class WEB client
+  class GW,MAILAPI svc
+  class CACHE,MBOX,OBJ,ES store

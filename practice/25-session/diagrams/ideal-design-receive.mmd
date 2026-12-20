@@ -1,0 +1,41 @@
+flowchart TB
+  EXT["External mail servers"]
+  LOCAL["Outgoing SMTP workers<br/>local recipient, from the send flow"]
+  INSMTP["Inbound SMTP gateway<br/>TLS, SPF, DKIM, DMARC checks"]
+  INQ[["Kafka: incoming<br/>durable before 250 OK"]]
+  SPAM["Spam and virus filter"]
+  DELIV["Delivery workers<br/>dedupe by message id + recipient"]
+  DLQ[["Kafka: dead-letter<br/>alert on depth"]]
+  OBJ[("Object store<br/>bodies and attachments")]
+  MBOX[("Mailbox DB<br/>wide-column, partition by user + month")]
+  EVT[["Kafka: mailbox events"]]
+  IDX["Search indexer"]
+  ES[("Search index<br/>per user")]
+  NOTI["Notification service"]
+  WSG["WebSocket gateway"]
+  WEB["Web, mobile and IMAP clients"]
+
+  EXT -->|"R1. SMTP over TLS"| INSMTP
+  LOCAL -->|"S8. publish to incoming, TCP"| INQ
+  INSMTP -->|"R2. publish raw message, acks all, then reply 250 OK"| INQ
+  INQ -->|"R3. consume, TCP"| SPAM
+  SPAM -->|"R4. clean mail, TCP"| DELIV
+  DELIV -->|"R5. put body and attachments, HTTPS"| OBJ
+  DELIV -->|"R6. one batch: mailbox rows, CQL"| MBOX
+  DELIV -->|"R7. publish mail.delivered, TCP"| EVT
+  EVT -->|"R8. consume, TCP"| IDX
+  IDX -->|"R8b. index document, HTTP"| ES
+  EVT -->|"R9. consume, TCP"| NOTI
+  NOTI -->|"R9b. new mail event, TCP"| WSG
+  WSG -->|"R9c. push, WebSocket"| WEB
+  DELIV -->|"R10. after N failures: poison message, TCP"| DLQ
+
+  linkStyle 0,2,3,4,5,6,7,8,9,10,11,12,13 stroke:#2e7d32,stroke-width:2px
+  linkStyle 1 stroke:#1565c0,stroke-width:2px
+
+  classDef client fill:#e3f2fd,stroke:#1565c0
+  classDef svc fill:#e8f5e9,stroke:#2e7d32
+  classDef store fill:#fff3e0,stroke:#ef6c00
+  class WEB,EXT client
+  class LOCAL,INSMTP,SPAM,DELIV,IDX,NOTI,WSG svc
+  class OBJ,MBOX,ES store
