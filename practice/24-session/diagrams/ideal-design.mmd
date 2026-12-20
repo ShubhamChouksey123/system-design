@@ -1,0 +1,63 @@
+flowchart LR
+  subgraph SVC["Client services"]
+    subgraph SA["Service A"]
+      AppA["Application code<br/>calls cache.get and cache.put"]
+      A["Cache client library<br/>2. build svcA:key, find shard on the ring copy"]
+      AppA -->|"1. get"| A
+    end
+    subgraph SB["Service B"]
+      AppB["Application code"]
+      B["Cache client library<br/>ring copy"]
+      AppB -->|"cache.get and cache.put"| B
+    end
+    subgraph SC["Service C"]
+      AppC["Application code"]
+      C["Cache client library<br/>ring copy"]
+      AppC -->|"cache.get and cache.put"| C
+    end
+  end
+
+  DB[("Backend data store<br/>source of truth")]
+
+  CFG["Config store<br/>etcd: ring membership + version"]
+  HC["Health checker<br/>pings shards"]
+  MET["Metrics + alerts<br/>hit ratio, evictions, lag"]
+
+  subgraph CLUSTER["Cache cluster: N shards, one ring"]
+    subgraph S1["Shard 1"]
+      P1["Primary: Redis node<br/>or a custom in-memory server<br/>4-6. in one segment: look up the key, check TTL,<br/>move the entry to the head, evict from the tail if full"]
+      R1["Replica: Redis replica"]
+      P1 -->|"9. async replication log, TCP"| R1
+    end
+    subgraph S2["Shard 2"]
+      P2["Primary: Redis node<br/>or a custom in-memory server<br/>segments: hash map<br/>+ linked list + lock each"]
+      R2["Replica: Redis replica"]
+      P2 -->|"async replication log, TCP"| R2
+    end
+    subgraph S3["Shard N"]
+      P3["Primary: Redis node<br/>or a custom in-memory server<br/>segments: hash map<br/>+ linked list + lock each"]
+      R3["Replica: Redis replica"]
+      P3 -->|"async replication log, TCP"| R3
+    end
+  end
+
+  A -->|"3. GET svcA:key, TCP"| P1
+  P1 -->|"7. 200 value, or 404 on a miss"| A
+  AppA -->|"8a. miss"| DB
+  A -->|"8b. PUT svcA:key with TTL, TCP"| P1
+  B -->|"GET and PUT svcB:key, TCP"| P2
+  C -->|"GET and PUT svcC:key, TCP"| P3
+  A -.->|"hot key read, optional"| R1
+
+  HC -->|"b. ping every primary, 1 s"| CLUSTER
+  HC -->|"c. promote replica, update ring"| CFG
+
+  CFG -->|"a. watch ring version, push to every client"| SVC
+  CLUSTER -.->|"metrics"| MET
+
+  classDef client fill:#e3f2fd,stroke:#1565c0
+  classDef shard fill:#e8f5e9,stroke:#2e7d32
+  classDef ctl fill:#fff3e0,stroke:#ef6c00
+  class AppA,AppB,AppC,A,B,C client
+  class P1,P2,P3,R1,R2,R3 shard
+  class CFG,HC,MET,DB ctl
