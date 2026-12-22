@@ -27,6 +27,23 @@ Local is fastest but per-node (duplicated, inconsistent); **distributed** is sha
 
 **Read:** **Cache-aside (lazy)** — app checks cache, on miss reads DB and populates it (most common). **Read-through** — cache library fetches from DB on miss transparently.
 
+| Read strategy | Who talks to the DB on a miss | Trade-off |
+|---|---|---|
+| **Cache-aside** | The **app** (it loads and fills the cache) | Flexible, cache failure is survivable; app owns the miss logic |
+| **Read-through** | The **cache** (it loads and fills itself) | Simpler app code; needs a cache that supports a loader |
+
+```
+Cache-aside   App ─1 read─▶ Cache ─hit──▶ App                     (hit: done)
+
+              App ─1 read─▶ Cache ✗miss
+              App ─2 read──────────────▶ DB ─▶ App                (app fetches from DB)
+              App ─3 fill─▶ Cache                                  (app populates the cache)
+
+Read-through  App ─1 read─▶ Cache ─hit──▶ App                     (hit: done)
+              App ─1 read─▶ Cache ✗miss ─2 load─▶ DB              (cache fetches from DB itself)
+                            Cache ◀─3 fill── DB ─▶ App            (cache stores it, returns to app)
+```
+
 | Write strategy | How | Trade-off |
 |---|---|---|
 | **Write-through** | Write to cache **and** DB synchronously | Cache always fresh; slower writes |
