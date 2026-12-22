@@ -21,9 +21,9 @@ Topic sections (numbered folders); read top-to-bottom. **Read** / **Revised**: t
 
 | Section | Concept | Read | Revised | Last Revision |
 |---|---|:----:|:--:|---------------|
-| **00 · Framework** | [System Design Interview Framework](./00-framework/system-design-interview-framework.md) |  ☐   | ☐ | —             |
+| **00 · Framework** | [System Design Interview Framework](./00-framework/system-design-interview-framework.md) |  ✅   | ✅ | —             |
 | **01 · Envelope Estimation** | [Back-of-the-Envelope Estimation](./01-envelope-estimation/back-of-the-envelope-estimation.md) |  ✅   | ✅ | 2026-08-25    |
-| | ↳ [Worked Examples](./01-envelope-estimation/back-of-the-envelope-examples.md) |  ✅   | ☐ | 2026-08-23    |
+| | ↳ [Worked Examples](./01-envelope-estimation/back-of-the-envelope-examples.md) |  ✅   | ✅ | 2026-08-23    |
 | **02 · Foundations** | [Basics — Cloud, API, Scalability](./02-foundations/basics.md) |  ☐   | ☐ | —             |
 | | [Non-Functional Requirements — the "-ilities"](./02-foundations/non-functional-requirements.md) |  ✅   | ✅ | 2026-09-20    |
 | | [Monolithic vs Microservices](./02-foundations/monolithic-vs-microservices.md) |  ✅   | ☐ | —             |
@@ -32,22 +32,22 @@ Topic sections (numbered folders); read top-to-bottom. **Read** / **Revised**: t
 | | DNS & Networking *(todo)* |  ☐   | ☐ | —             |
 | | [API Gateway & Reverse Proxy](./03-networking-and-delivery/api-gateway-and-reverse-proxy.md) |  ☐   | ☐ | —             |
 | | Rate Limiting *(todo)* |  ☐   | ☐ | —             |
-| **04 · APIs** | [API Design](./04-apis/api-design.md) |  ✅   | ☐ | 2026-08-14    |
-| | [HTTP — Methods, Status, Headers](./04-apis/http.md) |  ✅   | ☐ | 2026-08-14    |
+| **04 · APIs** | [API Design](./04-apis/api-design.md) |  ✅   | ✅ | 2026-08-14    |
+| | [HTTP — Methods, Status, Headers](./04-apis/http.md) |  ✅   | ✅ | 2026-08-14    |
 | | [HTTP Versions (1.0 → 3)](./04-apis/http-versions.md) |  ✅   | ☐ | 2026-08-15    |
-| | [REST](./04-apis/rest.md) |  ✅   | ☐ | 2026-08-15    |
+| | [REST](./04-apis/rest.md) |  ✅   | ✅ | 2026-08-15    |
 | | [gRPC](./04-apis/grpc.md) |  ✅   | ☐ | 2026-08-15    |
 | | [GraphQL](./04-apis/graphql.md) |  ✅   | ☐ | 2026-08-15    |
-| | [Real-Time Communication](./04-apis/realtime-communication.md) |  ✅   | ☐ | 2026-08-15    |
+| | [Real-Time Communication](./04-apis/realtime-communication.md) |  ✅   | ✅ | 2026-08-15    |
 | | ↳ [WebSockets — Deep Dive](./04-apis/websockets.md) |  ☐   | ☐ | —             |
 | | [Webhooks](./04-apis/webhooks.md) |  ✅   | ☐ | 2026-08-15    |
-| | [Authentication & Authorization](./04-apis/authentication-and-authorization.md) |  ✅   | ☐ | 2026-08-15    |
+| | [Authentication & Authorization](./04-apis/authentication-and-authorization.md) |  ✅   | ✅ | 2026-08-15    |
 | | [SSO: SAML, OAuth 2.0 & OIDC](./04-apis/oauth-oidc-saml.md) |  ✅   | ☐ | 2026-08-15    |
 | | [API Security](./04-apis/api-security.md) |  ✅   | ☐ | 2026-08-15    |
 | | [Serialization Formats — JSON / Protobuf / Avro](./04-apis/serialization-formats.md) |  ✅   | ☐ | 2026-08-15    |
 | | [Signing Algorithms — symmetric / asymmetric, RSA, SHA](./04-apis/signing-algorithms.md) |  ✅   | ☐ | 2026-08-16    |
-| **05 · Databases & Storage** | [Databases — Fundamentals](./05-databases-and-storage/databases-fundamentals.md) |  ✅   | ☐ | 2026-08-16    |
-| | [Databases — Scaling](./05-databases-and-storage/databases-scaling.md) |  ✅   | ☐ | 2026-08-16    |
+| **05 · Databases & Storage** | [Databases — Fundamentals](./05-databases-and-storage/databases-fundamentals.md) |  ✅   | ✅ | 2026-08-16    |
+| | [Databases — Scaling](./05-databases-and-storage/databases-scaling.md) |  ✅   | ✅ | 2026-08-16    |
 | | [NoSQL Databases](./05-databases-and-storage/nosql-databases.md) |  ✅   | ☐ | 2026-08-16    |
 | | [Sharding / Partitioning](./05-databases-and-storage/sharding-and-partitioning.md) |  ✅   | ☐ | 2026-08-16    |
 | | [Object / Blob Storage](./05-databases-and-storage/object-blob-storage.md) |  ✅   | ☐ | 2026-08-16    |

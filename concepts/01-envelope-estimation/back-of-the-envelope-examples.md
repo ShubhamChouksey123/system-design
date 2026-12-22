@@ -103,7 +103,7 @@ You need on the order of **~12 servers to handle peak, ~24 with redundancy** —
 |---|---|
 | DAU | 150,000,000 |
 | Tweets / user / day | 2 |
-| Text row size (id 64 B + text 140 B + metadata) | ~200 bytes |
+| Text row size (id 8 B + text ~150 B + metadata ~100 B + row and index overhead ≈ 300–500 B, rounded up) | ~1 KB |
 | Tweets with media | 10% |
 | Avg media size | 1 MB |
 | Replication factor | ×3 |
@@ -112,18 +112,18 @@ You need on the order of **~12 servers to handle peak, ~24 with redundancy** —
 ```
 Tweets/day       = 150M × 2 = 300M tweets/day
 
-Text storage/day = 300M × 200 B = 60 GB/day
-Text/year        = 60 GB × 365 ≈ 22 TB/year
+Text storage/day = 300M × 1 KB = 300 GB/day
+Text/year        = 300 GB × 365 ≈ 110 TB/year
 
 Media/day        = 300M × 10% × 1 MB = 30 TB/day
 Media/year       = 30 TB × 365 ≈ 11 PB/year
 
-Total/year (raw) ≈ 22 TB + 11 PB ≈ 11 PB/year   (media dominates)
+Total/year (raw) ≈ 110 TB + 11 PB ≈ 11 PB/year   (media dominates)
 Total/year (×3)  ≈ 33 PB/year
 ```
 
 ### Takeaway
-**Media dwarfs text by ~500×** (11 PB vs 22 TB). Store text/metadata in a sharded DB (cheap, ~22 TB is very manageable); push media to **blob storage + CDN**. When one component dominates an estimate, that's the one that drives the architecture — here, media storage.
+**Media dwarfs text by ~100×** (11 PB vs 110 TB). Store text/metadata in a sharded DB (cheap, ~110 TB is manageable; ×3 replication ≈ 330 TB); push media to **blob storage + CDN**. When one component dominates an estimate, that's the one that drives the architecture — here, media storage.
 
 ---
 
@@ -136,7 +136,7 @@ Total/year (×3)  ≈ 33 PB/year
 | Watch time (YouTube's own public stat) | ~1 billion hours/day |
 | Avg bitrate | 5 Mbps |
 
-### Math
+### Math — Method 1: total data per day, then divide by seconds
 ```
 Data per watch-hour = 5 Mbps × 3,600 s = 18,000 Mb = 2,250 MB ≈ 2.25 GB
 Total egress/day    = 1 × 10^9 hours × 2.25 GB ≈ 2.25 × 10^9 GB = 2.25 EB/day
@@ -146,6 +146,15 @@ Average bandwidth   = 2.25 EB / 86,400 s
                     ≈ 2.6 × 10^13 B/s = 26 TB/s ≈ 208 Tbps
 Peak (~2×)          ≈ 400+ Tbps
 ```
+
+### Math — Method 2: concurrent streams × bitrate
+Watch-hours per day ÷ 24 hours gives the **average number of people watching at the same moment**. Multiply by the bitrate of one stream.
+```
+Concurrent streams = 1 × 10^9 watch-hours/day ÷ 24 h ≈ 41,700,000 (~42M)
+Average bandwidth  = 41.7M streams × 5 Mbps
+                   ≈ 208 × 10^6 Mbps = 208 Tbps
+```
+Both methods give **~208 Tbps**, so the answer cross-checks. Method 2 is faster to say aloud and also gives a second number to use: **~42M concurrent streams**, which sizes the edge and CDN fleet.
 
 ### Takeaway
 **~200 Tbps average** — a *thousand times* Example 2's single-app scale. Impossible from centralized datacenters. This is why YouTube runs **Google Global Cache** nodes inside ISPs, aggressive **multi-resolution transcoding + adaptive bitrate**, and pre-positions popular content at the edge. At this scale, bandwidth *is* the architecture.

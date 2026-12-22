@@ -33,8 +33,9 @@ Data volume is expressed with powers of 2. Memorize this table — it converts b
 | 2^30  | 1 Billion    | 1 Gigabyte  | 1 GB |
 | 2^40  | 1 Trillion   | 1 Terabyte  | 1 TB |
 | 2^50  | 1 Quadrillion| 1 Petabyte  | 1 PB |
+| 2^60  | 1 Quintillion| 1 Exabyte   | 1 EB |
 
-**Rule of thumb:** every 3 orders of magnitude in bytes = one step up (KB → MB → GB → TB → PB).
+**Rule of thumb:** every 3 orders of magnitude in bytes = one step up (KB → MB → GB → TB → PB → EB).
 
 **Bytes → bits:** `1 byte = 8 bits`. This matters most for **bandwidth**, where network speeds are quoted in **bits** per second (bps) but data sizes are in **bytes**.
 
@@ -162,8 +163,9 @@ Peak QPS           = 2 × 3,500                  ≈ 7,000 QPS
 
 ### Step 3 — Media storage estimation
 Assume average sizes:
-- `tweet_id`: 64 bytes
-- `text`: 140 bytes
+- `tweet_id`: 8 bytes (a 64-**bit** id; the book writes 64 bytes)
+- `text`: ~150 bytes on average (up to 280 characters)
+- Metadata (user id, timestamps, counters) plus row and index overhead: ~100–300 bytes → a text row is ~300–500 bytes, **round up to ~1 KB**
 - `media`: 1 MB (only 10% of tweets)
 
 ```
@@ -172,6 +174,9 @@ Media per day  = 150M users × 2 tweets × 10% × 1 MB
                = 30 TB/day
 5-year media   = 30 TB × 365 days × 5 years
                ≈ 55 PB
+
+Text per day   = 300M tweets × 1 KB = 300 GB/day
+5-year text    = 300 GB × 365 × 5 ≈ 550 TB   (media is ~100× larger)
 ```
 
 ### Step 4 — Sanity check / conclusions
